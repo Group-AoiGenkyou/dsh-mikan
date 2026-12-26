@@ -15,7 +15,7 @@
     <span class="tb-sub">dsh-mikan</span>
     <span class="tb-spacer"></span>
     <button class="tb-btn" id="winMinBtn" type="button" title="最小化" aria-label="最小化">—</button>
-    <button class="tb-btn" id="winMaxBtn" type="button" title="最大化" aria-label="最大化">□</button>
+    <button class="tb-btn" id="winMaxBtn" type="button" title="最大化" aria-label="最大化"><svg class="tb-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="0.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
     <button class="tb-btn close" id="winCloseBtn" type="button" title="关闭到托盘" aria-label="关闭">✕</button>
   </header>
   <div class="app">
@@ -352,7 +352,6 @@
           <button id="appUpdateCacheClearBtn" class="btn ghost small" type="button">清理更新缓存</button>
           <span id="appUpdateCacheInfo" class="pair-meta"></span>
         </div>
-        <p class="hint">安装版会在后台自动检查并下载正式新版本（启动 20 秒后一次，之后每 6 小时一次），退出时自动安装；点「获取预发布版本」可手动检查并安装最新的 beta（Pre-release），平时不会自动推送 beta。免装 zip 需手动换新包。发布到 GitHub Releases（带 latest.yml）之后才会检查到新版本。更新包缓存在 %LOCALAPPDATA%\dsh-mikan-desktop-updater，只保留当前一份 installer.exe；更新重装后会自动清理旧缓存，也可点上方按钮手动清理（下载中 / 待安装时不可清理）。</p>
       </section>
       <section class="card">
         <h2 class="h2">下载器</h2>
@@ -480,13 +479,10 @@
           <span id="cfgBackupMsg" class="msg inline-msg"></span>
         </div>
       </section>
-      <section class="card">
-        <div class="row">
-          <button id="cfgSaveBtn" class="btn primary big" type="button">保存全部设置</button>
-          <span id="cfgMsg" class="msg inline-msg"></span>
-          <span class="pair-meta">保存本页的下载器、网络 / 镜像与工具路径设置</span>
-        </div>
-      </section>
+      <div class="row" style="padding:4px 4px 8px">
+        <span id="cfgMsg" class="msg inline-msg"></span>
+        <span class="pair-meta">所有设置更改即时生效并自动保存</span>
+      </div>
     </div>
     </main>
   </div>

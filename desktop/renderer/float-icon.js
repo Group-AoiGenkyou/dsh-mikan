@@ -4,12 +4,19 @@
   const badge = document.getElementById('badge');
   if (!api || !wrap) return;
 
+  // 0.4.4-beta.4：悬浮窗悬停说明只保留两行「追番助手 / v版本号」，不再显示操作提示
+  let appVersion = '';
+  const updateTip = () => { wrap.title = appVersion ? `追番助手\nv${appVersion}` : '追番助手'; };
+  updateTip();
+  if (api.info) api.info().then((r) => {
+    if (r && r.version) { appVersion = String(r.version); updateTip(); }
+  }).catch(() => {});
+
   if (api.onFloatUnread) {
     api.onFloatUnread((d) => {
       const n = Number(d && d.count) || 0;
       badge.textContent = String(n > 99 ? '99+' : n);
       badge.classList.toggle('hidden', n <= 0);
-      wrap.title = n > 0 ? `追番助手 · ${n} 条未读消息（单击固定对话框 / 双击打开主窗口）` : '追番助手 · 单击固定对话框 / 双击打开主窗口 / 拖动移动';
     });
   }
 

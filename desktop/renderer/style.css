@@ -510,6 +510,9 @@ html[data-theme="paper"] .tab.active { color: var(--on-accent); }
 }
 .tb-btn:hover { background: var(--hover-bg); }
 .tb-btn.close:hover { background: #e5484d; color: #fff; }
+/* 最大化 / 还原图标：用 SVG 方框代替过小的 Unicode 方框字形；外框约 11.4px，与关闭 ✕（约 12×10px）视觉大小匹配 */
+.tb-svg { width: 16px; height: 16px; display: block; pointer-events: none; }
+#winMaxBtn { padding: 0; }
 
 /* ================= 外观设置 / Agent 引导 ================= */
 .theme-list { display: inline-flex; gap: 8px; flex-wrap: wrap; }

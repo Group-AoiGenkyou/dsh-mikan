@@ -38,7 +38,9 @@ function setMsg(id, text, isError) {
 function updateWindowMaxButton(maximized) {
   const b = $('winMaxBtn');
   if (!b) return;
-  b.textContent = maximized ? '❐' : '□';
+  b.innerHTML = maximized
+    ? '<svg class="tb-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5V2.5h8v8h-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><rect x="2.5" y="5.5" width="8" height="8" rx="0.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>'
+    : '<svg class="tb-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="0.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
   b.title = maximized ? '还原' : '最大化';
   b.setAttribute('aria-label', maximized ? '还原' : '最大化');
 }
@@ -2785,30 +2787,85 @@ function fillSettings(cfg) {
   }
 }
 
-async function saveSettings() {
+/* 0.4.4-beta.4：设置页所有字段即时生效（输入停顿/失焦/回车/选项切换自动保存），不再需要「保存全部设置」 */
+let cfgPendingKeys = new Set();
+let cfgSaveTimer = null;
+let cfgSaving = false;
+
+function buildSettingsPatch(keys) {
   const patch = {};
-  for (const [key, id] of Object.entries(CFG_IDS)) {
-    const node = $(id);
+  for (const key of keys) {
+    const node = $(CFG_IDS[key]);
     if (!node) continue;
     let v = node.value;
-    if (key === 'checkIntervalMinutes') v = Number(v) || 30;
+    if (key === 'checkIntervalMinutes') {
+      const n = Math.floor(Number(v));
+      v = Number.isFinite(n) ? Math.max(5, n) : 30;
+    }
     patch[key] = v;
   }
-  setMsg('cfgMsg', '保存中…');
+  return patch;
+}
+
+function applySavedSettingsConfig(cfg) {
+  state.config = cfg || state.config || {};
+  const c = state.config;
+  for (const [key, id] of Object.entries(CFG_IDS)) {
+    const node = $(id);
+    if (!node || node === document.activeElement) continue;
+    const v = c[key];
+    node.value = v === undefined || v === null ? '' : String(v);
+  }
+  if ($('stagingPath')) $('stagingPath').value = c.savePath || '';
+  if ($('biliPath')) $('biliPath').value = c.biliCachePath || '';
+  updateAutoCheckInfo();
+}
+
+async function flushCfgSave() {
+  cfgSaveTimer = null;
+  if (cfgSaving || cfgPendingKeys.size === 0) return;
+  cfgSaving = true;
+  let savedAny = false;
   try {
-    const r = await api.setConfigMany(patch);
-    if (r && r.ok) {
-      state.config = r.config;
-      fillSettings(state.config);
-      updateAutoCheckInfo();
-      $('stagingPath').value = state.config.savePath || '';
-      $('biliPath').value = state.config.biliCachePath || '';
-      setMsg('cfgMsg', '已保存');
-      // 代理可能变了：立刻强制重探一次连接状态，切回追番/搜索/点单时就不会还显示旧的「直连」
-      refreshStatus(true);
-    } else setMsg('cfgMsg', (r && r.reason) || '保存失败', true);
-  } catch (err) {
-    setMsg('cfgMsg', '保存失败：' + (err && err.message ? err.message : err), true);
+    while (cfgPendingKeys.size) {
+      const keys = [...cfgPendingKeys];
+      cfgPendingKeys.clear();
+      const patch = buildSettingsPatch(keys);
+      if (Object.keys(patch).length === 0) break;
+      setMsg('cfgMsg', '应用更改中…');
+      let r;
+      try { r = await api.setConfigMany(patch); }
+      catch (err) { setMsg('cfgMsg', '保存失败：' + (err && err.message ? err.message : err), true); break; }
+      if (!r || !r.ok) { setMsg('cfgMsg', (r && r.reason) || '保存失败', true); break; }
+      savedAny = true;
+      state.config = r.config || state.config;
+      applySavedSettingsConfig(state.config);
+      setMsg('cfgMsg', '已应用并自动保存');
+    }
+  } finally {
+    cfgSaving = false;
+    if (cfgPendingKeys.size) scheduleCfgSave([], 0);
+  }
+  if (savedAny) refreshStatus(true);
+}
+
+function scheduleCfgSave(keys, delay = 0) {
+  for (const k of keys) cfgPendingKeys.add(k);
+  if (cfgSaveTimer) clearTimeout(cfgSaveTimer);
+  cfgSaveTimer = setTimeout(flushCfgSave, Math.max(0, delay || 0));
+}
+
+for (const [key, id] of Object.entries(CFG_IDS)) {
+  const node = $(id);
+  if (!node) continue;
+  if (node.tagName === 'SELECT' || node.type === 'checkbox') {
+    node.addEventListener('change', () => scheduleCfgSave([key], 0));
+  } else {
+    node.addEventListener('change', () => scheduleCfgSave([key], 0));
+    node.addEventListener('input', () => scheduleCfgSave([key], 650));
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); scheduleCfgSave([key], 0); }
+    });
   }
 }
 
@@ -2827,7 +2884,6 @@ $('libPickBtn').addEventListener('click', async () => { const r = await api.pick
 $('libDeployBtn').addEventListener('click', () => doMedia('deploy', false));
 $('libOrgDryBtn').addEventListener('click', () => doMedia('organize', false));
 $('libOrgApplyBtn').addEventListener('click', () => doMedia('organize', true));
-$('cfgSaveBtn').addEventListener('click', saveSettings);
 $('cfgExportBtn').addEventListener('click', async () => {
   setMsg('cfgBackupMsg', '导出中…');
   try {

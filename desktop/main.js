@@ -15,6 +15,7 @@ import { createService } from '../core/service.js';
 import { zhError } from '../lib/zh.js';
 import { checkToolUpdates, updateBundledTool } from './tool-updater.js';
 import { syncActiveTools } from './tool-dirs.js';
+import { filterNewUpdates, loadPushState, savePushState } from './update-push-state.js';
 import { createAria2Manager } from './aria2.js';
 import { createFloat } from './float.js';
 import {
@@ -68,6 +69,7 @@ app.setPath('userData', BASE_DIR);
 
 const UI_PREF_FILE = path.join(BASE_DIR, 'ui-prefs.json');
 const UPDATE_PREF_FILE = path.join(BASE_DIR, 'update-prefs.json');
+const UPDATE_PUSH_FILE = path.join(BASE_DIR, 'update-push-state.json');
 const UI_THEMES = ['default', 'midnight', 'sakura', 'mint', 'paper'];
 const UI_DEFAULTS = {
   theme: 'default', accent: '', background: '', bgFit: 'cover', bgBlur: 0, bgDim: 35, cardOpacity: 92,
@@ -1133,14 +1135,18 @@ async function runSubscriptionCheck(source = 'manual') {
     if (subs.length === 0) return { ok: true, subscriptions: 0, updates: [], skipped: true };
     const result = await service.checkAll();
     const updates = result.updates || [];
-    if (updates.length > 0) {
-      try { float?.addUpdates?.(updates); } catch { /* ignore */ }
+    // 0.4.4-beta.4：按「已推送水位」去重 —— 挂起/旧水位反复被自动检查扫到也不再推送
+    const pushed = loadPushState(UPDATE_PUSH_FILE);
+    const { fresh, next: nextPushed } = filterNewUpdates(updates, pushed);
+    if (fresh.length > 0) {
+      try { float?.addUpdates?.(fresh); } catch { /* ignore */ }
+      savePushState(UPDATE_PUSH_FILE, nextPushed);
       if (source !== 'manual') {
-        const brief = updates.slice(0, 3).map((u) => `${u.title}（新 ${u.count} 集）`).join('、');
-        notify({ title: '追番助手', body: `有 ${updates.length} 条订阅更新：${brief}${updates.length > 3 ? ' 等' : ''}`, onClick: () => showMainWindow() });
+        const brief = fresh.slice(0, 3).map((u) => `${u.title}（新 ${u.count} 集）`).join('、');
+        notify({ title: '追番助手', body: `有 ${fresh.length} 条订阅更新：${brief}${fresh.length > 3 ? ' 等' : ''}`, onClick: () => showMainWindow() });
       }
     } else if (source === 'tray') {
-      notify({ title: '追番助手', body: '订阅已是最新，没有新集。' });
+      notify({ title: '追番助手', body: updates.length > 0 ? '没有新的更新（已有挂起的更新未处理）。' : '订阅已是最新，没有新集。' });
     }
     sendToWindow('updates:changed', { at: new Date().toISOString(), count: updates.length });
     return { ok: true, subscriptions: result.subscriptions, updates };
@@ -1240,6 +1246,7 @@ function appContextMenuTemplate(withHideFloat = false) {
   if (withHideFloat) {
     items.push({ label: '隐藏悬浮窗', click: () => { try { float?.setEnabled?.(false); } catch { /* ignore */ } } });
   }
+  items.push({ label: '设置', click: () => { openMainWithTab('settings'); } });
   items.push({ label: '退出', click: () => { isQuitting = true; app.quit(); } });
   return items;
 }
@@ -1251,7 +1258,7 @@ function createTray() {
   if (img.isEmpty()) return;
   try {
     tray = new Tray(img);
-    tray.setToolTip(`追番助手${VERSION ? ' ' + VERSION : ''}`);
+    tray.setToolTip(`追番助手${VERSION ? '\nv' + VERSION : ''}`);
     tray.setContextMenu(Menu.buildFromTemplate(appContextMenuTemplate()));
     tray.on('click', () => showMainWindow());
     tray.on('double-click', () => showMainWindow());
@@ -2158,6 +2165,134 @@ if (gotSingleInstanceLock) app.whenReady().then(async () => {
         const backCustom = await evalFloat(`(() => { const r = getComputedStyle(document.documentElement); return { hasBg: document.body.classList.contains('has-bg'), bgImage: r.getPropertyValue('--fb-bg-image').trim() }; })()`);
         console.log('DSH_MIKAN_SMOKE_FLOATBG044B3 ' + JSON.stringify({ defaults, initial, paper, editor, savedPrefs: { theme: savedPrefs.theme, floatBgEnabled: savedPrefs.floatBgEnabled, floatBgSource: savedPrefs.floatBgSource, floatBackground: savedPrefs.floatBackground, floatBgCrop: savedPrefs.floatBgCrop, floatBgBlur: savedPrefs.floatBgBlur, floatBgDim: savedPrefs.floatBgDim, floatCardOpacity: savedPrefs.floatCardOpacity }, afterCrop, sakura, off, finalEnabled: finalPrefs.floatBgEnabled, followMainPrefs: { floatBgEnabled: followMainPrefs.floatBgEnabled, floatBgSource: followMainPrefs.floatBgSource }, followMain, backCustomPrefs: { floatBgEnabled: backCustomPrefs.floatBgEnabled, floatBgSource: backCustomPrefs.floatBgSource }, backCustom }));
       } catch (err) { console.error('[dsh-mikan] smoke extra(floatBg044b3) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'pushDedupe044b4') {
+      try {
+        const fsmod = await import('node:fs');
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const origCheck = service.checkAll;
+        const smokeSub = await service.store.upsertSubgroup({ bangumiId: '999999', title: '测试番A', subgroupId: 'grpA', name: '组A', season: '2026冬', weekday: '周一', lastSeen: 0 });
+        const uA = { id: smokeSub.id, title: '测试番A', subgroupId: 'grpA', subgroupName: '组A', count: 1, episodes: [{ episode: 5 }] };
+        const uB = { id: 'smokeSubB', title: '测试番B', subgroupId: 'grpB', subgroupName: '组B', count: 1, episodes: [{ episode: 1 }] };
+        try {
+          service.checkAll = async () => ({ subscriptions: 1, updates: [uA] });
+          const before = float.state.messages.length;
+          await runSubscriptionCheck('manual'); await sleep(120);
+          const after1 = float.state.messages.length;
+          // 自动/重复检查再次扫到同一批挂起更新 → 不能再推送 / 不能再加未读
+          await runSubscriptionCheck('timer'); await sleep(120);
+          const after2 = float.state.messages.length;
+          // 出现另一条新更新 → 只推送新的这一条
+          service.checkAll = async () => ({ subscriptions: 1, updates: [uA, uB] });
+          await runSubscriptionCheck('timer'); await sleep(120);
+          const after3 = float.state.messages.length;
+          const lastMsg = float.state.messages[float.state.messages.length - 1] || {};
+          // 再次扫描（模拟后面的检查 / 重启后从持久化文件读取）→ 旧水位不再推送
+          await runSubscriptionCheck('manual'); await sleep(120);
+          const after4 = float.state.messages.length;
+          const state = fsmod.existsSync(UPDATE_PUSH_FILE) ? JSON.parse(fsmod.readFileSync(UPDATE_PUSH_FILE, 'utf8')) : null;
+          console.log('DSH_MIKAN_SMOKE_PUSHDEDUPE ' + JSON.stringify({ before, after1, after2, after3, after4, lastMsg: { type: lastMsg.type, body: lastMsg.body || '' }, stateFile: UPDATE_PUSH_FILE, state }));
+        } finally {
+          service.checkAll = origCheck;
+        }
+      } catch (err) { console.error('[dsh-mikan] smoke extra(pushDedupe044b4) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'beta4Ui') {
+      try {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const evalMain = (code) => mainWindow.webContents.executeJavaScript(code);
+        const evalFloat = (code) => float.state.panelWin.webContents.executeJavaScript(code);
+        await sleep(700);
+        const trayLabels = appContextMenuTemplate(false).map((i) => i.label || i.type);
+        const floatLabels = appContextMenuTemplate(true).map((i) => i.label || i.type);
+        // 右键菜单：设置恰好在退出上面；点击后唤起主窗口并切到设置页（托盘 & 悬浮窗共用模板）
+        const traySettings = appContextMenuTemplate(false).find((i) => i.label === '设置');
+        if (traySettings) traySettings.click();
+        await sleep(600);
+        const afterTraySetting = await evalMain(`({ hidden: document.getElementById('tab-settings').classList.contains('hidden'), pageTitle: document.getElementById('pageTitle').textContent, active: document.querySelector('#tabs .tab.active')?.dataset.tab || '' })`);
+        await evalMain(`document.querySelector('#tabs .tab[data-tab="follow"]').click(); true`);
+        await sleep(150);
+        const floatSettings = appContextMenuTemplate(true).find((i) => i.label === '设置');
+        if (floatSettings) floatSettings.click();
+        await sleep(600);
+        const afterFloatSetting = await evalMain(`({ hidden: document.getElementById('tab-settings').classList.contains('hidden'), pageTitle: document.getElementById('pageTitle').textContent, active: document.querySelector('#tabs .tab.active')?.dataset.tab || '' })`);
+        const uiChecks = await evalMain(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          document.querySelector('#tabs .tab[data-tab="settings"]').click(); await sleep(350);
+          const firstCard = document.querySelector('#tab-settings > section.card');
+          const hint = firstCard ? firstCard.querySelector('.hint') : null;
+          const hasLongHint = Boolean(hint && /安装版会在后台自动检查/.test(hint.textContent || ''));
+          const out = {
+            saveBtnExists: Boolean(document.getElementById('cfgSaveBtn')),
+            updateHintExists: Boolean(hint), hasLongHint,
+            autoNote: (document.querySelector('#tab-settings .pair-meta:last-child')?.textContent || ''),
+          };
+          const ci = document.getElementById('cfgCheckInterval');
+          ci.value = '17'; ci.dispatchEvent(new Event('change', { bubbles: true }));
+          const np = document.getElementById('cfgNamePreference');
+          np.value = 'jp'; np.dispatchEvent(new Event('change', { bubbles: true }));
+          await sleep(1100);
+          out.cfgMsg = document.getElementById('cfgMsg')?.textContent || '';
+          return out;
+        })()`);
+        const savedCfg = await service.loadConfig();
+        // 悬停说明两行：追番助手 + 版本号
+        const iconTitle = await float.state.iconWin.webContents.executeJavaScript(`document.getElementById('wrap').title`);
+        // 发送按钮主题色（默认深色 / 樱花粉）
+        const sendDefault = await evalFloat(`(() => { const b = document.getElementById('chatSend'); const cs = getComputedStyle(b); return { cls: b.className, bg: cs.backgroundColor, color: cs.color, accent: getComputedStyle(document.documentElement).getPropertyValue('--fb-accent').trim(), onAccent: getComputedStyle(document.documentElement).getPropertyValue('--fb-on-accent').trim() }; })()`);
+        await evalMain(`(async () => { const sleep = (ms) => new Promise((res) => setTimeout(res, ms)); document.querySelector('#tabs .tab[data-tab="settings"]').click(); await sleep(250); document.querySelector('#uiThemeList .theme-swatch[data-theme="sakura"]').click(); await sleep(650); return true; })()`);
+        const sendSakura = await evalFloat(`(() => { const b = document.getElementById('chatSend'); const cs = getComputedStyle(b); return { bg: cs.backgroundColor, color: cs.color, accent: getComputedStyle(document.documentElement).getPropertyValue('--fb-accent').trim(), onAccent: getComputedStyle(document.documentElement).getPropertyValue('--fb-on-accent').trim() }; })()`);
+        await evalMain(`(async () => { const sleep = (ms) => new Promise((res) => setTimeout(res, ms)); document.querySelector('#uiThemeList .theme-swatch[data-theme="paper"]').click(); await sleep(650); return true; })()`);
+        const sendPaper = await evalFloat(`(() => { const b = document.getElementById('chatSend'); const cs = getComputedStyle(b); return { bg: cs.backgroundColor, color: cs.color, accent: getComputedStyle(document.documentElement).getPropertyValue('--fb-accent').trim(), onAccent: getComputedStyle(document.documentElement).getPropertyValue('--fb-on-accent').trim() }; })()`);
+        console.log('DSH_MIKAN_SMOKE_BETA4UI ' + JSON.stringify({
+          trayLabels, floatLabels,
+          traySettingAboveExit: trayLabels.indexOf('设置') >= 0 && trayLabels.indexOf('设置') === trayLabels.indexOf('退出') - 1,
+          floatSettingAboveExit: floatLabels.indexOf('设置') >= 0 && floatLabels.indexOf('设置') === floatLabels.indexOf('退出') - 1,
+          afterTraySetting, afterFloatSetting, uiChecks,
+          savedCheckInterval: savedCfg.checkIntervalMinutes, savedNamePreference: savedCfg.namePreference,
+          iconTitle, iconTitleLines: iconTitle.split('\n'),
+          sendDefault, sendSakura, sendPaper,
+        }));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(beta4Ui) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'titlebar044b4') {
+      try {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        await sleep(400);
+        const r = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const b = document.getElementById('winMaxBtn');
+          const measure = () => {
+            const svg = b.querySelector('svg');
+            const rc = svg ? svg.querySelector('rect') : null;
+            const rr = rc ? rc.getBoundingClientRect() : null;
+            const br = b.getBoundingClientRect();
+            return { svg: Boolean(svg), shapes: svg ? svg.querySelectorAll('rect,path').length : 0, rectW: rr ? Number(rr.width.toFixed(1)) : 0, rectH: rr ? Number(rr.height.toFixed(1)) : 0, btnW: br.width, btnH: br.height, title: b.title, aria: b.getAttribute('aria-label') };
+          };
+          const cv = document.createElement('canvas').getContext('2d');
+          cv.font = getComputedStyle(document.getElementById('winCloseBtn')).font;
+          const cm = cv.measureText('✕');
+          const mm = cv.measureText('—');
+          const glyphs = { closeW: Number((cm.actualBoundingBoxLeft + cm.actualBoundingBoxRight).toFixed(2)), closeH: Number((cm.actualBoundingBoxAscent + cm.actualBoundingBoxDescent).toFixed(2)), minW: Number((mm.actualBoundingBoxLeft + mm.actualBoundingBoxRight).toFixed(2)), minH: Number((mm.actualBoundingBoxAscent + mm.actualBoundingBoxDescent).toFixed(2)), font: cv.font };
+          const before = measure();
+          b.click(); await sleep(450);
+          const after = measure();
+          const afterMax = await window.dshMikan.windowIsMaximized();
+          b.click(); await sleep(450);
+          const restored = measure();
+          const restoredMax = await window.dshMikan.windowIsMaximized();
+          return { glyphs, before, after, afterMax, restored, restoredMax };
+        })()`);
+        if (process.env.DSH_MIKAN_SMOKE_TITLEBAR_SHOT) {
+          try {
+            const fsmod = await import('node:fs');
+            await sleep(300);
+            const shot = await mainWindow.capturePage();
+            fsmod.writeFileSync(process.env.DSH_MIKAN_SMOKE_TITLEBAR_SHOT, shot.toPNG());
+          } catch { /* ignore */ }
+        }
+        console.log('DSH_MIKAN_SMOKE_TITLEBAR044B4 ' + JSON.stringify(r));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(titlebar044b4) failed:', err?.message || err); }
     }
     if (process.env.DSH_MIKAN_SMOKE_SHOT) {
       try {
