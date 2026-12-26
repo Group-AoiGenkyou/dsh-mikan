@@ -2225,7 +2225,8 @@ if (gotSingleInstanceLock) app.whenReady().then(async () => {
           const out = {
             saveBtnExists: Boolean(document.getElementById('cfgSaveBtn')),
             updateHintExists: Boolean(hint), hasLongHint,
-            autoNote: (document.querySelector('#tab-settings .pair-meta:last-child')?.textContent || ''),
+            removedTextHints: !['所有设置更改即时生效并自动保存', '即时生效、自动保存；只作用于桌面端'].some((t) => document.getElementById('tab-settings').innerText.includes(t)),
+            autoNote: (document.querySelector('#tab-settings .row:last-child .pair-meta')?.textContent || ''),
           };
           const ci = document.getElementById('cfgCheckInterval');
           ci.value = '17'; ci.dispatchEvent(new Event('change', { bubbles: true }));
