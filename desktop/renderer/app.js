@@ -2465,7 +2465,7 @@ function applyUiPrefs(prefs) {
   if (accent) {
     root.style.setProperty('--accent', accent);
     root.style.setProperty('--accent-2', lightenHex(accent, 0.22));
-    root.style.setProperty('--on-accent', hexLuminance(accent) > 0.55 ? '#101820' : '#ffffff');
+    root.style.setProperty('--on-accent', hexLuminance(accent) > 0.36 ? '#101820' : '#ffffff');
   } else {
     root.style.removeProperty('--accent');
     root.style.removeProperty('--accent-2');
@@ -2484,8 +2484,15 @@ function applyUiPrefs(prefs) {
     root.style.setProperty('--bg-dim', '0');
   }
   root.style.setProperty('--card-opacity', String(Math.max(0.4, Math.min(1, (Number(p.cardOpacity) || 100) / 100))));
-  // 悬浮窗气泡同步主题色
-  try { api.floatApplyTheme?.({ accent: effectiveAccent, dark: theme.id !== 'paper' }); } catch { /* ignore */ }
+  // 悬浮窗同步主题色与（可选）背景（默认不启用背景，不跟随主窗口）
+  const floatBgUrl = p.floatBgEnabled ? (p.floatBgSource === 'custom' ? (p.floatBackgroundUrl || '') : (p.backgroundUrl || '')) : '';
+  try {
+    api.floatApplyTheme?.({
+      theme: theme.id, accent: accent || '', bgUrl: floatBgUrl,
+      bgCrop: p.floatBgCrop || { x: 0, y: 0, w: 1, h: 1 },
+      bgBlur: Number(p.floatBgBlur) || 0, bgDim: Number(p.floatBgDim) || 0, cardOpacity: Number(p.floatCardOpacity) || 100,
+    });
+  } catch { /* ignore */ }
   const accentInput = $('uiAccent');
   if (accentInput) accentInput.value = accent || theme.accent;
   const hint = $('uiAccentHint');
@@ -2499,6 +2506,21 @@ function applyUiPrefs(prefs) {
   document.querySelectorAll('#uiThemeList .theme-swatch').forEach((b) => b.classList.toggle('active', b.dataset.theme === theme.id));
   const clearBtn = $('uiClearBgBtn');
   if (clearBtn) clearBtn.disabled = !hasBg;
+  // 悬浮窗背景控件
+  const fBg = Boolean(p.floatBgEnabled);
+  if ($('uiFloatBgEnabled')) $('uiFloatBgEnabled').checked = fBg;
+  if ($('uiFloatBgOptions')) $('uiFloatBgOptions').classList.toggle('hidden', !fBg);
+  const fSrc = p.floatBgSource === 'main' ? 'main' : 'custom';
+  if ($('uiFloatFollowMain')) $('uiFloatFollowMain').checked = fSrc === 'main';
+  // 单独上传按钮始终可用（勾选「跟随主窗口」时也可直接点它切换到单独上传）
+  if ($('uiFloatPickBgBtn')) $('uiFloatPickBgBtn').disabled = false;
+  if ($('uiFloatClearBgBtn')) { $('uiFloatClearBgBtn').classList.toggle('hidden', fSrc === 'main'); $('uiFloatClearBgBtn').disabled = !p.floatBackground; }
+  const hasFloatImg = Boolean(fSrc === 'custom' ? p.floatBackgroundUrl : p.backgroundUrl);
+  if ($('uiFloatBgName')) $('uiFloatBgName').textContent = fSrc === 'custom' ? (p.floatBackground ? '单独上传：' + p.floatBackground : '未上传悬浮窗背景图片（当前只用主题色）') : (p.background ? '跟随主窗口：' + p.background : '跟随主窗口，但主窗口未设置背景图');
+  if ($('uiFloatBgCropBtn')) $('uiFloatBgCropBtn').disabled = !hasFloatImg;
+  if ($('uiFloatBgBlur')) $('uiFloatBgBlur').value = Number(p.floatBgBlur) || 0;
+  if ($('uiFloatBgDim')) $('uiFloatBgDim').value = Number(p.floatBgDim) || 0;
+  if ($('uiFloatCardOpacity')) $('uiFloatCardOpacity').value = Number(p.floatCardOpacity) || 100;
 }
 
 function renderThemeSwatches() {
@@ -2541,6 +2563,139 @@ function previewUiPrefs(patch) {
   applyUiPrefs(uiPrefs);
 }
 
+function clampFloatCrop(x, y, w, h) {
+  w = Math.max(0.05, Math.min(1, Number(w) || 1));
+  h = Math.max(0.05, Math.min(1, Number(h) || 1));
+  x = Math.max(0, Math.min(1 - w, Number(x) || 0));
+  y = Math.max(0, Math.min(1 - h, Number(y) || 0));
+  return { x, y, w, h };
+}
+/** 让裁切区域保持悬浮窗气泡的宽高比（348:428），返回归一化坐标。 */
+function fitFloatCrop(crop, imgW, imgH) {
+  const targetAsp = 348 / 428;
+  const c = clampFloatCrop(crop.x, crop.y, crop.w, crop.h);
+  const pixelAsp = (c.w * imgW) / (c.h * imgH);
+  let w = c.w; let h = c.h;
+  if (Math.abs(pixelAsp - targetAsp) > 0.002) {
+    if (pixelAsp > targetAsp) w = targetAsp * h * imgH / imgW;
+    else h = w * imgW / (targetAsp * imgH);
+    w = Math.max(0.02, Math.min(c.w, w));
+    h = Math.max(0.02, Math.min(c.h, h));
+  }
+  return clampFloatCrop(c.x + (c.w - w) / 2, c.y + (c.h - h) / 2, w, h);
+}
+
+function openFloatCropEditor() {
+  const p = uiPrefs || {};
+  const src = p.floatBgSource === 'custom' ? p.floatBackgroundUrl : p.backgroundUrl;
+  if (!src) {
+    setMsg('uiPrefsMsg', p.floatBgSource === 'custom' ? '还没有选择悬浮窗背景图片' : '主窗口还没有设置背景图片，请先选择主窗口背景或把背景来源改为「单独选择悬浮窗背景图」', true);
+    return;
+  }
+  overlay.type = 'ui-crop';
+  overlay.data = null;
+  showOverlay();
+  overlayNotice('');
+  setOverlayTitle([{ text: '调整悬浮窗背景裁切区域', strong: true }]);
+  setOverlayBack(null);
+  const boxWrap = overlayContent();
+  boxWrap.textContent = '';
+  const stage = el('div', 'crop-stage');
+  const img = document.createElement('img');
+  img.src = src; img.alt = ''; img.draggable = false;
+  stage.appendChild(img);
+  boxWrap.appendChild(stage);
+  const info = el('p', 'crop-hint', '正在加载图片…');
+  boxWrap.appendChild(info);
+  const bar = el('div', 'crop-toolbar');
+  const resetBtn = el('button', 'btn', '重置裁切'); resetBtn.type = 'button';
+  const cancelBtn = el('button', 'btn ghost', '取消'); cancelBtn.type = 'button';
+  const saveBtn = el('button', 'btn primary', '保存裁切'); saveBtn.type = 'button';
+  bar.append(resetBtn, cancelBtn, saveBtn);
+  boxWrap.appendChild(bar);
+
+  const targetAsp = 348 / 428;
+  let imgW = 0; let imgH = 0;
+  let base = { left: 0, top: 0, w: 1, h: 1 };
+  let crop = clampFloatCrop(p.floatBgCrop ? p.floatBgCrop.x : 0, p.floatBgCrop ? p.floatBgCrop.y : 0, p.floatBgCrop ? p.floatBgCrop.w : 1, p.floatBgCrop ? p.floatBgCrop.h : 1);
+  let boxEl = null; let handle = null;
+  let ready = false;
+  const normRatio = () => targetAsp * (imgH / imgW);
+
+  function draw() {
+    if (!boxEl || !ready) return;
+    boxEl.style.left = (base.left + crop.x * base.w) + 'px';
+    boxEl.style.top = (base.top + crop.y * base.h) + 'px';
+    boxEl.style.width = Math.max(8, crop.w * base.w) + 'px';
+    boxEl.style.height = Math.max(8, crop.h * base.h) + 'px';
+    info.textContent = `裁切区域：横 ${Math.round(crop.x * 100)}% · 纵 ${Math.round(crop.y * 100)}% · 宽 ${Math.round(crop.w * 100)}% · 高 ${Math.round(crop.h * 100)}%（固定悬浮窗气泡比例 348:428，拖动选区移动、拖右下手柄缩放）`;
+  }
+  function layout() {
+    try {
+      const ir = img.getBoundingClientRect();
+      const sr = stage.getBoundingClientRect();
+      base = { left: ir.left - sr.left, top: ir.top - sr.top, w: ir.width, h: ir.height };
+    } catch { /* ignore */ }
+    if (base.w <= 1 || base.h <= 1) { info.textContent = '背景图片加载失败或尺寸异常'; return; }
+    imgW = img.naturalWidth || 1280; imgH = img.naturalHeight || 720;
+    crop = fitFloatCrop(crop, imgW, imgH);
+    ready = true;
+    draw();
+  }
+  function startDrag(e, mode) {
+    if (!ready || (e.button !== undefined && e.button !== 0)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const sx = e.clientX; const sy = e.clientY;
+    const start = { ...crop };
+    const nr = normRatio();
+    const onMove = (ev) => {
+      const dx = (ev.clientX - sx) / base.w;
+      const dy = (ev.clientY - sy) / base.h;
+      if (mode === 'move') {
+        crop = clampFloatCrop(start.x + dx, start.y + dy, start.w, start.h);
+      } else {
+        const maxW = Math.min(1 - start.x, (1 - start.y) * nr);
+        if (maxW < 0.03) return;
+        let nw = start.w + dx;
+        nw = Math.max(0.04, Math.min(maxW, nw));
+        crop = clampFloatCrop(start.x, start.y, nw, nw / nr);
+      }
+      draw();
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+  function setupBox() {
+    if (boxEl) return;
+    boxEl = el('div', 'crop-box');
+    handle = el('div', 'crop-handle');
+    boxEl.appendChild(handle);
+    stage.appendChild(boxEl);
+    boxEl.addEventListener('pointerdown', (e) => { if (e.target === handle) return; startDrag(e, 'move'); });
+    handle.addEventListener('pointerdown', (e) => startDrag(e, 'resize'));
+    try { img.decode().catch(() => {}); } catch { /* ignore */ }
+  }
+  img.addEventListener('load', () => { setupBox(); layout(); setTimeout(layout, 80); });
+  img.addEventListener('error', () => { info.textContent = '背景图片加载失败'; overlayNotice('背景图片加载失败', true); });
+  if (img.complete) { if (img.naturalWidth) { setupBox(); layout(); } }
+  resetBtn.addEventListener('click', () => { crop = fitFloatCrop({ x: 0, y: 0, w: 1, h: 1 }, img.naturalWidth || 1280, img.naturalHeight || 720); draw(); });
+  cancelBtn.addEventListener('click', () => closeOverlay());
+  saveBtn.addEventListener('click', async () => {
+    if (!ready) { info.textContent = '图片尚未加载完成，请稍候再保存'; return; }
+    const saved = { x: Number(crop.x.toFixed(4)), y: Number(crop.y.toFixed(4)), w: Number(crop.w.toFixed(4)), h: Number(crop.h.toFixed(4)) };
+    closeOverlay();
+    await saveUiPrefs({ floatBgCrop: saved });
+    setMsg('uiPrefsMsg', '裁切区域已保存');
+  });
+}
+
 renderThemeSwatches();
 if ($('uiAccent')) {
   $('uiAccent').addEventListener('input', () => { previewUiPrefs({ accent: $('uiAccent').value }); });
@@ -2577,6 +2732,36 @@ if ($('uiResetBtn')) {
 }
 if ($('uiBgFit')) $('uiBgFit').addEventListener('change', () => { saveUiPrefs({ bgFit: $('uiBgFit').value }); });
 for (const [id, key] of [['uiBgBlur', 'bgBlur'], ['uiBgDim', 'bgDim'], ['uiCardOpacity', 'cardOpacity']]) {
+  const node = $(id);
+  if (!node) continue;
+  node.addEventListener('input', () => { previewUiPrefs({ [key]: Number(node.value) }); });
+  node.addEventListener('change', () => { saveUiPrefs({ [key]: Number(node.value) }); });
+}
+
+
+/* ---- 悬浮窗背景 / 裁切（0.4.4-beta.3） ---- */
+if ($('uiFloatBgEnabled')) $('uiFloatBgEnabled').addEventListener('change', () => { saveUiPrefs({ floatBgEnabled: $('uiFloatBgEnabled').checked }); });
+if ($('uiFloatFollowMain')) $('uiFloatFollowMain').addEventListener('change', () => { saveUiPrefs({ floatBgSource: $('uiFloatFollowMain').checked ? 'main' : 'custom' }); });
+if ($('uiFloatPickBgBtn')) {
+  $('uiFloatPickBgBtn').addEventListener('click', async () => {
+    try {
+      const r = await api.uiPickFloatBackground?.();
+      if (r && r.ok) { if (!r.canceled) { uiPrefs = r.prefs; applyUiPrefs(uiPrefs); setMsg('uiPrefsMsg', '悬浮窗背景图片已单独上传'); } }
+      else setMsg('uiPrefsMsg', (r && r.reason) || '上传悬浮窗背景图片失败', true);
+    } catch (err) { setMsg('uiPrefsMsg', '上传悬浮窗背景图片失败：' + (err && err.message ? err.message : err), true); }
+  });
+}
+if ($('uiFloatClearBgBtn')) {
+  $('uiFloatClearBgBtn').addEventListener('click', async () => {
+    try {
+      const r = await api.uiClearFloatBackground?.();
+      if (r && r.ok) { uiPrefs = r.prefs; applyUiPrefs(uiPrefs); setMsg('uiPrefsMsg', '悬浮窗背景已清除'); }
+      else setMsg('uiPrefsMsg', (r && r.reason) || '清除失败', true);
+    } catch (err) { setMsg('uiPrefsMsg', '清除失败：' + (err && err.message ? err.message : err), true); }
+  });
+}
+if ($('uiFloatBgCropBtn')) $('uiFloatBgCropBtn').addEventListener('click', openFloatCropEditor);
+for (const [id, key] of [['uiFloatBgBlur', 'floatBgBlur'], ['uiFloatBgDim', 'floatBgDim'], ['uiFloatCardOpacity', 'floatCardOpacity']]) {
   const node = $(id);
   if (!node) continue;
   node.addEventListener('input', () => { previewUiPrefs({ [key]: Number(node.value) }); });

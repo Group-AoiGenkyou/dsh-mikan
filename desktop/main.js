@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { createService } from '../core/service.js';
 import { zhError } from '../lib/zh.js';
 import { checkToolUpdates, updateBundledTool } from './tool-updater.js';
+import { syncActiveTools } from './tool-dirs.js';
 import { createAria2Manager } from './aria2.js';
 import { createFloat } from './float.js';
 import {
@@ -68,8 +69,14 @@ app.setPath('userData', BASE_DIR);
 const UI_PREF_FILE = path.join(BASE_DIR, 'ui-prefs.json');
 const UPDATE_PREF_FILE = path.join(BASE_DIR, 'update-prefs.json');
 const UI_THEMES = ['default', 'midnight', 'sakura', 'mint', 'paper'];
-const UI_DEFAULTS = { theme: 'default', accent: '', background: '', bgFit: 'cover', bgBlur: 0, bgDim: 35, cardOpacity: 92 };
+const UI_DEFAULTS = {
+  theme: 'default', accent: '', background: '', bgFit: 'cover', bgBlur: 0, bgDim: 35, cardOpacity: 92,
+  // 0.4.4-beta.3：悬浮窗对话框外观（背景默认关闭；默认不跟随主窗口，可单独上传图片，跟随主窗口需要手动勾选）
+  floatBgEnabled: false, floatBgSource: 'custom', floatBackground: '',
+  floatBgCrop: { x: 0, y: 0, w: 1, h: 1 }, floatBgBlur: 6, floatBgDim: 35, floatCardOpacity: 92,
+};
 const UI_BG_RE = /^ui-background\.(png|jpe?g|webp|gif|bmp)$/i;
+const FLOAT_BG_RE = /^float-background\.(png|jpe?g|webp|gif|bmp)$/i;
 let uiPrefs = { ...UI_DEFAULTS };
 let updateSilentInstall = false;
 const UPDATER_CACHE_DIR = process.env.DSH_MIKAN_UPDATER_CACHE_DIR || path.join(process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'), 'dsh-mikan-desktop-updater');
@@ -78,6 +85,17 @@ function clampNum(v, min, max, def) {
   const n = Number(v);
   if (!Number.isFinite(n)) return def;
   return Math.max(min, Math.min(max, Math.round(n)));
+}
+function sanitizeCrop(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  let x = Number(r.x); let y = Number(r.y); let w = Number(r.w); let h = Number(r.h);
+  if (![x, y, w, h].every(Number.isFinite)) return { x: 0, y: 0, w: 1, h: 1 };
+  w = Math.max(0.05, Math.min(1, w));
+  h = Math.max(0.05, Math.min(1, h));
+  x = Math.max(0, Math.min(1 - w, x));
+  y = Math.max(0, Math.min(1 - h, y));
+  const r4 = (n) => Math.round(n * 10000) / 10000;
+  return { x: r4(x), y: r4(y), w: r4(w), h: r4(h) };
 }
 function sanitizeUiPrefs(raw = {}) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -89,12 +107,20 @@ function sanitizeUiPrefs(raw = {}) {
     bgBlur: clampNum(r.bgBlur, 0, 24, 0),
     bgDim: clampNum(r.bgDim, 0, 80, 35),
     cardOpacity: clampNum(r.cardOpacity, 40, 100, 92),
+    floatBgEnabled: r.floatBgEnabled === true,
+    floatBgSource: ['main', 'custom'].includes(r.floatBgSource) ? r.floatBgSource : 'custom',
+    floatBackground: typeof r.floatBackground === 'string' && FLOAT_BG_RE.test(r.floatBackground) ? r.floatBackground : '',
+    floatBgCrop: sanitizeCrop(r.floatBgCrop),
+    floatBgBlur: clampNum(r.floatBgBlur, 0, 24, 6),
+    floatBgDim: clampNum(r.floatBgDim, 0, 80, 35),
+    floatCardOpacity: clampNum(r.floatCardOpacity, 40, 100, 92),
   };
 }
 function loadUiPrefs() {
   try { uiPrefs = sanitizeUiPrefs(JSON.parse(fs.readFileSync(UI_PREF_FILE, 'utf8'))); }
-  catch { uiPrefs = { ...UI_DEFAULTS }; }
+  catch { uiPrefs = { ...UI_DEFAULTS, floatBgCrop: { ...UI_DEFAULTS.floatBgCrop } }; }
   if (uiPrefs.background && !fs.existsSync(path.join(BASE_DIR, uiPrefs.background))) uiPrefs.background = '';
+  if (uiPrefs.floatBackground && !fs.existsSync(path.join(BASE_DIR, uiPrefs.floatBackground))) uiPrefs.floatBackground = '';
 }
 function persistUiPrefs() {
   try { fs.mkdirSync(BASE_DIR, { recursive: true }); fs.writeFileSync(UI_PREF_FILE, JSON.stringify(uiPrefs, null, 2), 'utf8'); } catch { /* ignore */ }
@@ -102,12 +128,21 @@ function persistUiPrefs() {
 function uiPrefsPayload() {
   const bg = uiPrefs.background && fs.existsSync(path.join(BASE_DIR, uiPrefs.background))
     ? pathToFileURL(path.join(BASE_DIR, uiPrefs.background)).href : '';
-  return { ...uiPrefs, backgroundUrl: bg };
+  const fbg = uiPrefs.floatBackground && fs.existsSync(path.join(BASE_DIR, uiPrefs.floatBackground))
+    ? pathToFileURL(path.join(BASE_DIR, uiPrefs.floatBackground)).href : '';
+  return { ...uiPrefs, backgroundUrl: bg, floatBackgroundUrl: fbg };
 }
 function removeUiBackgroundFiles() {
   try {
     for (const f of fs.readdirSync(BASE_DIR)) {
       if (UI_BG_RE.test(f)) { try { fs.unlinkSync(path.join(BASE_DIR, f)); } catch { /* ignore */ } }
+    }
+  } catch { /* ignore */ }
+}
+function removeFloatBackgroundFiles() {
+  try {
+    for (const f of fs.readdirSync(BASE_DIR)) {
+      if (FLOAT_BG_RE.test(f)) { try { fs.unlinkSync(path.join(BASE_DIR, f)); } catch { /* ignore */ } }
     }
   } catch { /* ignore */ }
 }
@@ -159,9 +194,32 @@ if (!gotSingleInstanceLock) {
 // 内置工具目录：开发时用 desktop/resources/bin；打包后是 <resources>/bin。
 // 可用 DSH_MIKAN_BIN_DIR 覆盖（测试/自定义位置）。
 const BIN_DIR = process.env.DSH_MIKAN_BIN_DIR || (app.isPackaged ? path.join(process.resourcesPath, 'bin') : path.join(HERE, 'resources', 'bin'));
+// 0.4.4-beta.3：用户在线更新的工具写到用户数据目录，跨 App 升级保留；active 目录是解析后的“当前生效工具目录”
+const USER_TOOLS_BIN_DIR = path.join(BASE_DIR, 'tools', 'bin');
+const USER_TOOLS_LICENSE_DIR = path.join(BASE_DIR, 'tools', 'licenses');
+const ACTIVE_TOOLS_DIR = path.join(BASE_DIR, 'tools', 'active');
+const ACTIVE_TOOLS_STATE_FILE = path.join(BASE_DIR, 'tools', 'active-state.json');
+let effectiveToolsDir = BIN_DIR;
+let activeToolsState = {};
+function refreshActiveTools(force = false) {
+  try {
+    const r = syncActiveTools({
+      baseDir: BIN_DIR, userDir: USER_TOOLS_BIN_DIR, activeDir: ACTIVE_TOOLS_DIR,
+      stateFile: ACTIVE_TOOLS_STATE_FILE, force,
+    });
+    effectiveToolsDir = ACTIVE_TOOLS_DIR;
+    activeToolsState = r.state || {};
+    return true;
+  } catch (err) {
+    console.error('[dsh-mikan] 同步内置工具目录失败，回退到安装包自带版本：', err && err.message ? err.message : err);
+    effectiveToolsDir = BIN_DIR;
+    return false;
+  }
+}
 
 function initService() {
   dataDir = path.join(BASE_DIR, 'data');
+  refreshActiveTools();
   // 内置 aria2c 下载器（仅桌面端）：随 resources/bin 分发，RPC 只监听本机随机端口
   aria2 = createAria2Manager({
     binPath: path.join(BIN_DIR, 'aria2c.exe'),
@@ -169,7 +227,7 @@ function initService() {
     fallbackDir: path.join(BASE_DIR, 'downloads'),
   });
   // 全新桌面配置默认使用内置 aria2c；已有 config.json 里保存过的 downloader 保持不变
-  service = createService({ dataDir, version: VERSION, bundledDir: BIN_DIR, builtinDownloader: aria2, defaultConfig: { downloader: 'builtin' } });
+  service = createService({ dataDir, version: VERSION, bundledDir: effectiveToolsDir, builtinDownloader: aria2, defaultConfig: { downloader: 'builtin' } });
 }
 
 /** 所有 IPC handler 统一兜底：抛错也变成 { ok:false, reason:中文 }，不让页面看到一个英文异常。 */
@@ -200,8 +258,11 @@ function registerIpc() {
   handle('ui:get', () => ({ ok: true, prefs: uiPrefsPayload() }));
   handle('ui:set', async (_event, patch = {}) => {
     const clean = patch && typeof patch === 'object' ? { ...patch } : {};
-    delete clean.background; delete clean.backgroundUrl;
-    uiPrefs = sanitizeUiPrefs({ ...uiPrefs, ...clean, background: uiPrefs.background });
+    delete clean.background; delete clean.backgroundUrl; delete clean.floatBackground; delete clean.floatBackgroundUrl;
+    const sourceChanged = Object.prototype.hasOwnProperty.call(clean, 'floatBgSource') && clean.floatBgSource !== uiPrefs.floatBgSource;
+    const next = { ...uiPrefs, ...clean, background: uiPrefs.background, floatBackground: uiPrefs.floatBackground };
+    if (sourceChanged) next.floatBgCrop = { x: 0, y: 0, w: 1, h: 1 };
+    uiPrefs = sanitizeUiPrefs(next);
     persistUiPrefs();
     return { ok: true, prefs: uiPrefsPayload() };
   });
@@ -222,6 +283,7 @@ function registerIpc() {
       const name = 'ui-background' + ext;
       fs.copyFileSync(src, path.join(BASE_DIR, name));
       uiPrefs.background = name;
+      if (uiPrefs.floatBgSource === 'main') uiPrefs.floatBgCrop = { x: 0, y: 0, w: 1, h: 1 };
       persistUiPrefs();
       return { ok: true, prefs: uiPrefsPayload() };
     } catch (err) {
@@ -231,12 +293,46 @@ function registerIpc() {
   handle('ui:clearBackground', () => {
     removeUiBackgroundFiles();
     uiPrefs.background = '';
+    if (uiPrefs.floatBgSource === 'main') uiPrefs.floatBgCrop = { x: 0, y: 0, w: 1, h: 1 };
+    persistUiPrefs();
+    return { ok: true, prefs: uiPrefsPayload() };
+  });
+  handle('ui:pickFloatBackground', async () => {
+    try {
+      const r = await dialog.showOpenDialog(mainWindow, {
+        title: '选择悬浮窗背景图片', properties: ['openFile'],
+        filters: [{ name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }],
+      });
+      if (r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: true, canceled: true, prefs: uiPrefsPayload() };
+      const src = r.filePaths[0];
+      const ext = path.extname(src).toLowerCase();
+      if (!['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].includes(ext)) return { ok: false, reason: '只支持 png / jpg / webp / gif / bmp 图片' };
+      const st = fs.statSync(src);
+      if (st.size > 30 * 1024 * 1024) return { ok: false, reason: '图片太大（最大 30 MB），请换一张小一点的图片' };
+      fs.mkdirSync(BASE_DIR, { recursive: true });
+      removeFloatBackgroundFiles();
+      const name = 'float-background' + ext;
+      fs.copyFileSync(src, path.join(BASE_DIR, name));
+      uiPrefs.floatBackground = name;
+      uiPrefs.floatBgSource = 'custom';
+      uiPrefs.floatBgCrop = { x: 0, y: 0, w: 1, h: 1 };
+      persistUiPrefs();
+      return { ok: true, prefs: uiPrefsPayload() };
+    } catch (err) {
+      return { ok: false, reason: '选择悬浮窗背景图片失败：' + zhError(err) };
+    }
+  });
+  handle('ui:clearFloatBackground', () => {
+    removeFloatBackgroundFiles();
+    uiPrefs.floatBackground = '';
+    uiPrefs.floatBgCrop = { x: 0, y: 0, w: 1, h: 1 };
     persistUiPrefs();
     return { ok: true, prefs: uiPrefsPayload() };
   });
   handle('ui:reset', () => {
     removeUiBackgroundFiles();
-    uiPrefs = { ...UI_DEFAULTS };
+    removeFloatBackgroundFiles();
+    uiPrefs = { ...UI_DEFAULTS, floatBgCrop: { ...UI_DEFAULTS.floatBgCrop } };
     persistUiPrefs();
     return { ok: true, prefs: uiPrefsPayload() };
   });
@@ -873,15 +969,16 @@ function registerIpc() {
 
   const execFileAsync = promisify(execFile);
   /** 只读内置（resources/bin）里的 exe 版本 —— 不管设置里填的自定义路径 */
+  /** 只读“当前生效工具目录”（active：基础版与用户更新版里选更高者）里的 exe 版本 —— 不管设置里填的自定义路径 */
   async function bundledVersions() {
     const out = { ffmpeg: '', mkvtoolnix: '' };
     try {
-      const r = await execFileAsync(path.join(BIN_DIR, 'ffmpeg.exe'), ['-version'], { timeout: 15000, windowsHide: true });
+      const r = await execFileAsync(path.join(effectiveToolsDir, 'ffmpeg.exe'), ['-version'], { timeout: 15000, windowsHide: true });
       const m = String(r.stdout || '').match(/ffmpeg version\s+(\S+)/i);
       if (m) out.ffmpeg = m[1].split('-')[0] || m[1];
     } catch { /* 没装/不可用 */ }
     try {
-      const r = await execFileAsync(path.join(BIN_DIR, 'mkvmerge.exe'), ['--version'], { timeout: 15000, windowsHide: true });
+      const r = await execFileAsync(path.join(effectiveToolsDir, 'mkvmerge.exe'), ['--version'], { timeout: 15000, windowsHide: true });
       const m = String(r.stdout || '').match(/mkvmerge\s+(v[\d.]+)/i);
       if (m) out.mkvtoolnix = m[1];
     } catch { /* ignore */ }
@@ -909,11 +1006,15 @@ function registerIpc() {
         const r = await updateBundledTool(tool, {
           proxy,
           bundledDir: BIN_DIR,
+          installDir: USER_TOOLS_BIN_DIR,
+          licenseDir: USER_TOOLS_LICENSE_DIR,
           workDir,
           onProgress: (p) => sendToWindow('tool-update-progress', p),
         });
         results.push(r);
       }
+      // 更新写到用户目录；重新同步 active（选更高版本），让后续压制立即用上用户更新版
+      refreshActiveTools();
       service.resetMkvCache();
       try { service.resetEnv(); } catch { /* ignore */ }
       const [mkv, ff] = await Promise.all([service.mkvInfo(), service.ffmpegInfo()]);
@@ -1959,6 +2060,104 @@ if (gotSingleInstanceLock) app.whenReady().then(async () => {
         })()`);
         console.log('DSH_MIKAN_SMOKE_PRECHECK ' + JSON.stringify(r));
       } catch (err) { console.error('[dsh-mikan] smoke extra(preCheckUi) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'tools044b3') {
+      try {
+        const fsmod = await import('node:fs');
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        await sleep(500);
+        const state = fsmod.existsSync(ACTIVE_TOOLS_STATE_FILE) ? JSON.parse(fsmod.readFileSync(ACTIVE_TOOLS_STATE_FILE, 'utf8')) : null;
+        const [mkv, ff] = await Promise.all([service.mkvInfo(), service.ffmpegInfo()]);
+        const baseMkvMerge = path.join(BIN_DIR, 'mkvmerge.exe');
+        console.log('DSH_MIKAN_SMOKE_TOOLS044B3 ' + JSON.stringify({
+          effectiveToolsDir, userBinDir: USER_TOOLS_BIN_DIR, baseBinDir: BIN_DIR, state,
+          baseMkvExists: fsmod.existsSync(baseMkvMerge), stateFileExists: fsmod.existsSync(ACTIVE_TOOLS_STATE_FILE),
+          mkv: { ok: mkv.ok, version: mkv.version, path: mkv.path, source: mkv.source, propeditExists: Boolean(mkv.mkvpropedit && fsmod.existsSync(mkv.mkvpropedit)) },
+          ffmpeg: { ok: ff.ok, version: ff.version, path: ff.path, source: ff.source },
+          activeInside: Boolean(mkv.path && mkv.path.startsWith(ACTIVE_TOOLS_DIR)),
+        }));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(tools044b3) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'floatBg044b3') {
+      try {
+        const fsmod = await import('node:fs');
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const evalMain = (code) => mainWindow.webContents.executeJavaScript(code);
+        const evalFloat = (code) => float.state.panelWin.webContents.executeJavaScript(code);
+        await sleep(500);
+        const defaults = { floatBgEnabled: uiPrefs.floatBgEnabled, floatBgSource: uiPrefs.floatBgSource, floatBackground: uiPrefs.floatBackground };
+        const initial = await evalFloat(`(() => { const cs = (s) => getComputedStyle(document.querySelector(s)); const r = getComputedStyle(document.documentElement); return { theme: document.documentElement.dataset.theme, hasBg: document.body.classList.contains('has-bg'), bubbleBg: cs('.bubble').backgroundColor, titleColor: cs('.bubble-title').color, accent: r.getPropertyValue('--fb-accent').trim(), inputBg: cs('#chatInput').backgroundColor, inputColor: cs('#chatInput').color }; })()`);
+        // 启用：羊皮纸主题 + 悬浮窗独立背景图 + 裁切 + 遮罩/模糊/卡片透明度
+        fsmod.writeFileSync(path.join(BASE_DIR, 'float-background.png'), fsmod.readFileSync(path.join(ROOT, 'assets', 'mikan.png')));
+        uiPrefs = {
+          ...uiPrefs, theme: 'paper', accent: '', floatBgEnabled: true, floatBgSource: 'custom', floatBackground: 'float-background.png',
+          floatBgCrop: { x: 0.05, y: 0.1, w: 0.6, h: 0.6 }, floatBgBlur: 4, floatBgDim: 40, floatCardOpacity: 70,
+        };
+        persistUiPrefs();
+        mainWindow.reload();
+        await sleep(3200);
+        const paper = await evalFloat(`(() => { const cs = (s) => getComputedStyle(document.querySelector(s)); const r = getComputedStyle(document.documentElement); const bgLayer = document.getElementById('floatBgLayer'); return { theme: document.documentElement.dataset.theme, hasBg: document.body.classList.contains('has-bg'), bubbleBg: cs('.bubble').backgroundColor, bubbleColor: cs('.bubble').color, titleColor: cs('.bubble-title').color, inputBg: cs('#chatInput').backgroundColor, inputColor: cs('#chatInput').color, activeTabBg: cs('.ftabbtn.active').backgroundColor, activeTabColor: cs('.ftabbtn.active').color, bgImage: r.getPropertyValue('--fb-bg-image').trim(), bgSize: r.getPropertyValue('--fb-bg-size').trim(), bgPos: r.getPropertyValue('--fb-bg-pos').trim(), bgBlur: r.getPropertyValue('--fb-bg-blur').trim(), bgDim: r.getPropertyValue('--fb-bg-dim').trim(), cardOpacity: r.getPropertyValue('--fb-card-opacity').trim(), bgLayerDisplay: cs('#floatBgLayer').display, accent: r.getPropertyValue('--fb-accent').trim() }; })()`);
+        if (process.env.DSH_MIKAN_SMOKE_FLOATBG_SHOT) {
+          try {
+            float.showPanel('messages');
+            await sleep(400);
+            const shot = await float.state.panelWin.webContents.capturePage();
+            fsmod.writeFileSync(process.env.DSH_MIKAN_SMOKE_FLOATBG_SHOT, shot.toPNG());
+          } catch { /* ignore */ }
+        }
+        // 打开裁切编辑器，模拟拖动选区 + 拖右下手柄缩放 + 保存
+        const editor = await evalMain(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          document.querySelector('#tabs .tab[data-tab="settings"]').click(); await sleep(400);
+          const btn = document.getElementById('uiFloatBgCropBtn');
+          const out = { exists: Boolean(btn), disabled: btn ? btn.disabled : null, pickHidden: document.getElementById('uiFloatPickBgBtn').classList.contains('hidden'), floatEnabledChecked: document.getElementById('uiFloatBgEnabled').checked, optionsHidden: document.getElementById('uiFloatBgOptions').classList.contains('hidden'), followMainExists: Boolean(document.getElementById('uiFloatFollowMain')), followMainChecked: document.getElementById('uiFloatFollowMain')?.checked, bgName: document.getElementById('uiFloatBgName')?.textContent || '' };
+          btn.click(); await sleep(900);
+          const ov = document.getElementById('overlay');
+          out.overlayOpen = !ov.classList.contains('hidden');
+          const box = ov.querySelector('.crop-box'); const handle = ov.querySelector('.crop-handle'); const img = ov.querySelector('.crop-stage img');
+          out.editorRendered = Boolean(box && handle && img);
+          out.cropHint = (ov.querySelector('.crop-hint')?.textContent || '').slice(0, 100);
+          if (box && handle) {
+            const br = box.getBoundingClientRect();
+            const sx = br.left + br.width / 2, sy = br.top + br.height / 2;
+            box.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: sx, clientY: sy, button: 0 }));
+            window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: sx + 22, clientY: sy + 12, button: 0 }));
+            window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: sx + 22, clientY: sy + 12, button: 0 }));
+            await sleep(80);
+            const hr = handle.getBoundingClientRect();
+            const hx = hr.left + hr.width / 2, hy = hr.top + hr.height / 2;
+            handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: hx, clientY: hy, button: 0 }));
+            window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: hx + 24, clientY: hy - 12, button: 0 }));
+            window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: hx + 24, clientY: hy - 12, button: 0 }));
+            await sleep(100);
+            out.afterDrag = { left: box.style.left, top: box.style.top, width: box.style.width, height: box.style.height };
+            out.hintAfter = (ov.querySelector('.crop-hint')?.textContent || '').slice(0, 100);
+            const save = [...ov.querySelectorAll('.crop-toolbar button')].find((b) => b.textContent.includes('保存裁切'));
+            out.hasSave = Boolean(save);
+            if (save) save.click();
+            await sleep(700);
+            out.overlayClosed = ov.classList.contains('hidden');
+          }
+          return out;
+        })()`);
+        const savedPrefs = JSON.parse(fsmod.readFileSync(path.join(BASE_DIR, 'ui-prefs.json'), 'utf8'));
+        const afterCrop = await evalFloat(`(() => { const r = getComputedStyle(document.documentElement); return { bgSize: r.getPropertyValue('--fb-bg-size').trim(), bgPos: r.getPropertyValue('--fb-bg-pos').trim(), bgImage: r.getPropertyValue('--fb-bg-image').trim() }; })()`);
+        // 切到樱花主题：深底浅字 + 主题主色跟随
+        await evalMain(`(async () => { const sleep = (ms) => new Promise((res) => setTimeout(res, ms)); document.querySelector('#tabs .tab[data-tab="settings"]').click(); await sleep(300); document.querySelector('#uiThemeList .theme-swatch[data-theme="sakura"]').click(); await sleep(500); return true; })()`);
+        const sakura = await evalFloat(`(() => { const cs = (s) => getComputedStyle(document.querySelector(s)); const r = getComputedStyle(document.documentElement); return { theme: document.documentElement.dataset.theme, hasBg: document.body.classList.contains('has-bg'), bubbleBg: cs('.bubble').backgroundColor, titleColor: cs('.bubble-title').color, inputBg: cs('#chatInput').backgroundColor, inputColor: cs('#chatInput').color, accent: r.getPropertyValue('--fb-accent').trim(), bgSize: r.getPropertyValue('--fb-bg-size').trim() }; })()`);
+        // 取消勾选：悬浮窗背景关闭，默认不启用
+        await evalMain(`(async () => { const sleep = (ms) => new Promise((res) => setTimeout(res, ms)); document.querySelector('#tabs .tab[data-tab="settings"]').click(); await sleep(300); document.getElementById('uiFloatBgEnabled').click(); await sleep(500); return true; })()`);
+        const off = await evalFloat(`(() => { const r = getComputedStyle(document.documentElement); const cs = (s) => getComputedStyle(document.querySelector(s)); return { hasBg: document.body.classList.contains('has-bg'), bubbleBg: cs('.bubble').backgroundColor, titleColor: cs('.bubble-title').color, bgLayerDisplay: cs('#floatBgLayer').display }; })()`);
+        const finalPrefs = JSON.parse(fsmod.readFileSync(path.join(BASE_DIR, 'ui-prefs.json'), 'utf8'));
+        // 重新启用背景后勾选「跟随主窗口」：主窗口没有背景图时悬浮窗背景应隐藏；取消勾选应恢复单独上传的悬浮窗图片
+        await evalMain(`(async () => { const sleep = (ms) => new Promise((res) => setTimeout(res, ms)); document.getElementById('uiFloatBgEnabled').click(); await sleep(500); document.getElementById('uiFloatFollowMain').click(); await sleep(650); return true; })()`);
+        const followMainPrefs = JSON.parse(fsmod.readFileSync(path.join(BASE_DIR, 'ui-prefs.json'), 'utf8'));
+        const followMain = await evalFloat(`(() => { const r = getComputedStyle(document.documentElement); return { hasBg: document.body.classList.contains('has-bg'), bgImage: r.getPropertyValue('--fb-bg-image').trim() }; })()`);
+        await evalMain(`(async () => { const sleep = (ms) => new Promise((res) => setTimeout(res, ms)); document.getElementById('uiFloatFollowMain').click(); await sleep(650); return true; })()`);
+        const backCustomPrefs = JSON.parse(fsmod.readFileSync(path.join(BASE_DIR, 'ui-prefs.json'), 'utf8'));
+        const backCustom = await evalFloat(`(() => { const r = getComputedStyle(document.documentElement); return { hasBg: document.body.classList.contains('has-bg'), bgImage: r.getPropertyValue('--fb-bg-image').trim() }; })()`);
+        console.log('DSH_MIKAN_SMOKE_FLOATBG044B3 ' + JSON.stringify({ defaults, initial, paper, editor, savedPrefs: { theme: savedPrefs.theme, floatBgEnabled: savedPrefs.floatBgEnabled, floatBgSource: savedPrefs.floatBgSource, floatBackground: savedPrefs.floatBackground, floatBgCrop: savedPrefs.floatBgCrop, floatBgBlur: savedPrefs.floatBgBlur, floatBgDim: savedPrefs.floatBgDim, floatCardOpacity: savedPrefs.floatCardOpacity }, afterCrop, sakura, off, finalEnabled: finalPrefs.floatBgEnabled, followMainPrefs: { floatBgEnabled: followMainPrefs.floatBgEnabled, floatBgSource: followMainPrefs.floatBgSource }, followMain, backCustomPrefs: { floatBgEnabled: backCustomPrefs.floatBgEnabled, floatBgSource: backCustomPrefs.floatBgSource }, backCustom }));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(floatBg044b3) failed:', err?.message || err); }
     }
     if (process.env.DSH_MIKAN_SMOKE_SHOT) {
       try {

@@ -12,13 +12,13 @@
 - 对应源码：FFmpeg 提交 `74e4393595`（https://github.com/FFmpeg/FFmpeg/commit/74e4393595 ；源码获取 https://ffmpeg.org/download.html#get-sources ）
 - 该二进制是 gyan.dev（https://www.gyan.dev/ffmpeg/builds/ ）发布的未修改构建，官方页面标注 "All builds are 64-bit, static and licensed as GPLv3"。
 
-## MKVToolNix v98.0（mkvmerge + mkvpropedit）
+## MKVToolNix v104.0（mkvmerge + mkvpropedit）
 
 - 文件：`../bin/mkvmerge.exe`、`../bin/mkvpropedit.exe`
-- 版本：MKVToolNix v98.0（'Chonks'）64-bit
+- 版本：MKVToolNix v104.0（'Chimera'）64-bit
 - 许可：GNU General Public License v2（GPLv2）——全文见 `mkvtoolnix/COPYING`；项目 README 声明 "This code comes under the GPL v2"
 - 版权：Copyright (c) Moritz Bunkus 及贡献者（https://mkvtoolnix.download/ ）
-- 对应源码：https://mkvtoolnix.download/sources/mkvtoolnix-98.0.tar.xz （源码说明页 https://mkvtoolnix.download/source.html ）
+- 对应源码：https://mkvtoolnix.download/sources/mkvtoolnix-104.0.tar.xz （源码说明页 https://mkvtoolnix.download/source.html ）
 - 第三方组件和许可：`mkvtoolnix/README.md` 第 6 节有完整清单，对应文本在 `mkvtoolnix/` 下 —— libEBML / libMatroska / librmff 等 LGPL-2.1+、nlohmann-json MIT、pugixml MIT、utf8-cpp Boost-1.0、fmt BSD、Oxygen icons LGPL-3.0 / CC-BY-3.0 等。
 
 ## 7-Zip（7za.exe）

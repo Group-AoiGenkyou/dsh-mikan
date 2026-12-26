@@ -34,6 +34,7 @@ copy(path.join(DESKTOP, 'ai-provider.js'), path.join(STAGE, 'desktop', 'ai-provi
 copy(path.join(DESKTOP, 'aria2.js'), path.join(STAGE, 'desktop', 'aria2.js'));
 copy(path.join(DESKTOP, 'float.js'), path.join(STAGE, 'desktop', 'float.js'));
 copy(path.join(DESKTOP, 'float-geometry.js'), path.join(STAGE, 'desktop', 'float-geometry.js'));
+copy(path.join(DESKTOP, 'tool-dirs.js'), path.join(STAGE, 'desktop', 'tool-dirs.js'));
 copy(path.join(DESKTOP, 'preload.cjs'), path.join(STAGE, 'desktop', 'preload.cjs'));
 copy(path.join(DESKTOP, 'renderer'), path.join(STAGE, 'desktop', 'renderer'));
 copy(path.join(DESKTOP, 'resources', 'bin'), path.join(STAGE, 'desktop', 'resources', 'bin'));

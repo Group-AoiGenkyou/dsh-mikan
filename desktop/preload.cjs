@@ -76,6 +76,8 @@ contextBridge.exposeInMainWorld('dshMikan', {
   uiSetPrefs: (patch) => ipcRenderer.invoke('ui:set', patch),
   uiPickBackground: () => ipcRenderer.invoke('ui:pickBackground'),
   uiClearBackground: () => ipcRenderer.invoke('ui:clearBackground'),
+  uiPickFloatBackground: () => ipcRenderer.invoke('ui:pickFloatBackground'),
+  uiClearFloatBackground: () => ipcRenderer.invoke('ui:clearFloatBackground'),
   uiReset: () => ipcRenderer.invoke('ui:reset'),
   toolUpdatesCheck: () => ipcRenderer.invoke('tools:updateCheck'),
   toolUpdatesRun: () => ipcRenderer.invoke('tools:updateRun'),

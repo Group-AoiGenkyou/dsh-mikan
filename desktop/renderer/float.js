@@ -76,9 +76,84 @@
     document.documentElement.style.setProperty('--tail', (Number(d && d.tail) || 60) + 'px');
   }
 
+  function hexLum(hex) {
+    const h = String(hex || '').replace('#', ''); const n = parseInt(h.length === 6 ? h : '000000', 16);
+    const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  }
+  function mixHex(hex, to, ratio) {
+    const h = String(hex || '').replace('#', ''); if (h.length !== 6) return hex;
+    const n = parseInt(h, 16); const t = parseInt(to.replace('#', ''), 16);
+    const mix = (c, d) => Math.round(c + (d - c) * ratio);
+    return '#' + [mix((n >> 16) & 255, (t >> 16) & 255), mix((n >> 8) & 255, (t >> 8) & 255), mix(n & 255, t & 255)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+  let lastFloatTheme = null;
+  let bgImgNatural = { url: '', w: 0, h: 0 };
   function applyFloatTheme(d) {
-    const accent = /^#[0-9a-fA-F]{6}$/.test(String(d && d.accent || '')) ? String(d.accent) : '#f0a53a';
-    document.documentElement.style.setProperty('--float-accent', accent);
+    const p = d && typeof d === 'object' ? d : {};
+    lastFloatTheme = p;
+    const theme = ['default', 'midnight', 'sakura', 'mint', 'paper'].includes(p.theme) ? p.theme : 'default';
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    const accent = /^#[0-9a-fA-F]{6}$/.test(String(p.accent || '')) ? String(p.accent) : '';
+    if (accent) {
+      root.style.setProperty('--fb-accent', accent);
+      root.style.setProperty('--fb-accent-2', theme === 'paper' ? mixHex(accent, '#000000', 0.22) : mixHex(accent, '#ffffff', 0.22));
+      root.style.setProperty('--fb-on-accent', hexLum(accent) > 0.36 ? '#101820' : '#ffffff');
+    } else {
+      root.style.removeProperty('--fb-accent');
+      root.style.removeProperty('--fb-accent-2');
+      root.style.removeProperty('--fb-on-accent');
+    }
+    const bgUrl = typeof p.bgUrl === 'string' && /^file:/i.test(p.bgUrl) ? p.bgUrl : '';
+    if (!bgUrl) {
+      root.style.setProperty('--fb-bg-image', 'none');
+      root.style.setProperty('--fb-bg-blur', '0px');
+      root.style.setProperty('--fb-bg-dim', '0');
+      root.style.setProperty('--fb-card-opacity', '1');
+      document.body.classList.remove('has-bg');
+      return;
+    }
+    const known = bgImgNatural.url === bgUrl && bgImgNatural.w > 0 && bgImgNatural.h > 0;
+    if (!known) {
+      document.body.classList.remove('has-bg');
+      if (bgImgNatural.url !== bgUrl) {
+        bgImgNatural = { url: bgUrl, w: 0, h: 0 };
+        const im = new Image();
+        im.onload = () => {
+          bgImgNatural = { url: bgUrl, w: im.naturalWidth || 1, h: im.naturalHeight || 1 };
+          applyFloatTheme(lastFloatTheme || p);
+        };
+        im.onerror = () => { bgImgNatural = { url: bgUrl, w: 0, h: 0 }; };
+        im.src = bgUrl;
+      }
+      return;
+    }
+    const targetAsp = 348 / 428;
+    const cr = p.bgCrop && typeof p.bgCrop === 'object' ? p.bgCrop : { x: 0, y: 0, w: 1, h: 1 };
+    let cw = Math.max(0.05, Math.min(1, Number(cr.w) || 1));
+    let ch = Math.max(0.05, Math.min(1, Number(cr.h) || 1));
+    let cx = Math.max(0, Math.min(1 - cw, Number(cr.x) || 0));
+    let cy = Math.max(0, Math.min(1 - ch, Number(cr.y) || 0));
+    // 若裁切区域与气泡宽高比不一致（例如默认整张图），按气泡比例居中收紧，避免拉伸变形
+    const pixelAsp = (cw * bgImgNatural.w) / (ch * bgImgNatural.h);
+    if (Math.abs(pixelAsp - targetAsp) > 0.002) {
+      let nw = cw; let nh = ch;
+      if (pixelAsp > targetAsp) nw = targetAsp * nh * bgImgNatural.h / bgImgNatural.w;
+      else nh = nw * bgImgNatural.w / (targetAsp * bgImgNatural.h);
+      nw = Math.max(0.02, Math.min(cw, nw)); nh = Math.max(0.02, Math.min(ch, nh));
+      cx += (cw - nw) / 2; cy += (ch - nh) / 2; cw = nw; ch = nh;
+      cx = Math.max(0, Math.min(1 - cw, cx)); cy = Math.max(0, Math.min(1 - ch, cy));
+    }
+    root.style.setProperty('--fb-bg-image', `url("${bgUrl.replace(/"/g, '%22')}")`);
+    root.style.setProperty('--fb-bg-size', `${(100 / cw).toFixed(3)}% ${(100 / ch).toFixed(3)}%`);
+    const px = cw >= 0.999 ? 0 : (cx / (1 - cw)) * 100;
+    const py = ch >= 0.999 ? 0 : (cy / (1 - ch)) * 100;
+    root.style.setProperty('--fb-bg-pos', `${px.toFixed(3)}% ${py.toFixed(3)}%`);
+    root.style.setProperty('--fb-bg-blur', `${Math.max(0, Math.min(24, Number(p.bgBlur) || 0))}px`);
+    root.style.setProperty('--fb-bg-dim', String(Math.max(0, Math.min(80, Number(p.bgDim) || 0)) / 100));
+    root.style.setProperty('--fb-card-opacity', String(Math.max(0.4, Math.min(1, (Number(p.cardOpacity) || 100) / 100))));
+    document.body.classList.add('has-bg');
   }
 
   document.querySelectorAll('.ftabbtn').forEach((btn) => {

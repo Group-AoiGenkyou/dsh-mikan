@@ -430,7 +430,33 @@
           <label class="field"><span class="lbl">背景遮罩（0–80%）</span><input id="uiBgDim" class="input" type="range" min="0" max="80" step="1"></label>
           <label class="field"><span class="lbl">卡片不透明度（40–100%）</span><input id="uiCardOpacity" class="input" type="range" min="40" max="100" step="1"></label>
         </div>
-        <p class="hint">背景图片（png / jpg / webp / gif / bmp，最大 30 MB）会复制到桌面端应用数据目录，原图移走也不会丢；卡片不透明度作为基准，外层容器更透、内层条目更实、输入框 / 按钮 / 弹窗保持清晰；深色底配浅字、浅色底配深字。悬浮窗气泡共用颜色主题。</p>
+        <p class="hint">背景图片（png / jpg / webp / gif / bmp，最大 30 MB）会复制到桌面端应用数据目录，原图移走也不会丢；卡片不透明度作为基准，外层容器更透、内层条目更实、输入框 / 按钮 / 弹窗保持清晰；深色底配浅字、浅色底配深字。</p>
+        <div class="ui-subsep"></div>
+        <div class="row">
+          <span class="h2" style="font-size:14px">悬浮窗对话框</span>
+          <span class="pair-meta">颜色跟随上方主题 + 自定义主色；背景图片默认关闭，不默认跟随主窗口</span>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label class="lbl" for="uiFloatBgEnabled" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input id="uiFloatBgEnabled" type="checkbox"> 悬浮窗使用背景图片</label>
+        </div>
+        <div id="uiFloatBgOptions" class="hidden" style="margin-top:8px">
+          <div class="row">
+            <span class="lbl">单独上传悬浮窗背景图片</span>
+            <button id="uiFloatPickBgBtn" class="btn" type="button">上传 / 选择悬浮窗背景图片…</button>
+            <button id="uiFloatClearBgBtn" class="btn ghost small" type="button">清除悬浮窗背景图片</button>
+            <button id="uiFloatBgCropBtn" class="btn ghost small" type="button">调整裁切区域…</button>
+          </div>
+          <div class="row" style="margin-top:6px">
+            <label class="lbl" for="uiFloatFollowMain" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input id="uiFloatFollowMain" type="checkbox"> 跟随主窗口背景图（可选，默认不勾选）</label>
+            <span id="uiFloatBgName" class="pair-meta"></span>
+          </div>
+          <div class="grid2">
+            <label class="field"><span class="lbl">悬浮窗背景模糊（0–24px）</span><input id="uiFloatBgBlur" class="input" type="range" min="0" max="24" step="1"></label>
+            <label class="field"><span class="lbl">悬浮窗背景遮罩（0–80%）</span><input id="uiFloatBgDim" class="input" type="range" min="0" max="80" step="1"></label>
+            <label class="field"><span class="lbl">悬浮窗内容卡片不透明度（40–100%）</span><input id="uiFloatCardOpacity" class="input" type="range" min="40" max="100" step="1"></label>
+          </div>
+          <p class="hint">勾选「悬浮窗使用背景图片」后，默认使用这里单独上传的悬浮窗图片；只有勾选「跟随主窗口背景图」才使用主窗口的背景（此时仍可取消勾选改回单独上传）。遮罩越深背景越暗、文字越清晰；裁切区域按悬浮窗气泡比例调整：打开裁切编辑器，拖动选区移动、拖右下手柄缩放。</p>
+        </div>
       </section>
       <section class="card">
         <h2 class="h2">工具路径（留空 = 自动，内置优先）</h2>

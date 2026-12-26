@@ -1,6 +1,6 @@
 # 追番助手（dsh-mikan 桌面端）
 
-「追番助手」是独立的 Electron 桌面端（0.4.2 起内置自备 API Key 的 Agent、内置 aria2c 下载器和悬浮窗；0.4.3 做悬浮窗/优雅退出/手册等打磨；0.4.4 做无边框窗口/主题背景/更新缓存等体验打磨（beta.2 修复主题卡片/文字对比度并新增「获取预发布版本」入口））。逻辑复用仓库根目录的 `core/`（`core/service.js` 的 `createService`），桌面端负责窗口、IPC 和自己的界面。
+「追番助手」是独立的 Electron 桌面端（0.4.2 起内置自备 API Key 的 Agent、内置 aria2c 下载器和悬浮窗；0.4.3 做悬浮窗/优雅退出/手册等打磨；0.4.4 做无边框窗口/主题背景/更新缓存等体验打磨（beta.2 修复主题对比度并新增「获取预发布版本」入口；beta.3 内置 MKVToolNix v104.0、工具更新跨 App 升级保留、悬浮窗主题与可选背景/裁切））。逻辑复用仓库根目录的 `core/`（`core/service.js` 的 `createService`），桌面端负责窗口、IPC 和自己的界面。
 
 ## 开发运行
 
@@ -10,9 +10,13 @@ npm install
 npm start
 ```
 
-## 现状（0.4.4-beta.2）
+## 现状（0.4.4-beta.3）
 
 - **悬浮窗**（mikan 图标占位）：悬停展开漫画对话框（底栏：内置下载 / 消息 / 对话），单击固定、双击打开主窗口；新消息自动弹出；任务进度、下载完成 / 订阅更新 / 应用更新消息与迷你 Agent 对话都在这里。右键「隐藏悬浮窗」、设置页开关；多显示器 / 不同 DPI 下自动选气泡方向与尾巴，拖拽位置持久化
+
+- **悬浮窗外观（0.4.4-beta.3）**：悬浮窗气泡完整跟随主题 + 自定义主色（深色浅字 / 浅色深字）；可选背景图片（默认不启用，也不默认跟随主窗口）；启用后默认单独上传悬浮窗背景图片（与主窗口背景互不影响），想用主窗口背景需手动勾选「跟随主窗口背景图」；支持自定义裁切区域（拖动/缩放手柄，固定气泡比例 348:428）、模糊、遮罩、内容卡片不透明度；`ui-prefs.json` 持久化，源图复制到应用数据目录
+
+- **内置工具持久化（0.4.4-beta.3）**：内置 MKVToolNix 升级到 v104.0；「更新内置工具」下载的 FFmpeg / MKVToolNix 写入 `%APPDATA%\dsh-mikan-desktop\tools\bin`，桌面端升级不再覆盖，启动时与安装包基础版比较版本取更高者（`tools/active`）
 
 - **无边框主窗口 + 外观自定义（0.4.4）**：自绘标题栏（拖动 / 双击最大化 / 最小化 / 最大化还原 / 关闭进托盘）；设置 → 外观可切换默认深色 / 午夜蓝 / 樱粉 / 薄荷 / 羊皮纸 + 自定义主色；可选背景图片（png / jpg / webp / gif / bmp）、填充方式、模糊、遮罩、卡片不透明度，`ui-prefs.json` 持久化，悬浮窗气泡共用主题主色
 
@@ -33,7 +37,7 @@ npm start
 
 状态显示：**追番 / 搜索** 页顶部显示连接模式（直连 / 代理）、下载器状态、各源连接状态（7 个搜索源 ✓/✗，悬浮看失败原因，可「刷新状态」）；**字幕压制 / 封面压制 / B 站缓存** 顶部显示内置 MKVToolNix、ffmpeg 的状态。
 
-工具与内置：`resources/bin/`（ffmpeg 9.1 essentials、mkvmerge / mkvpropedit v98.0、aria2c 1.37.0），检测顺序「设置路径 → 内置 → PATH → 常见位置」；二进制不进 git，许可证在 `resources/licenses/`。
+工具与内置：`resources/bin/`（ffmpeg 9.1 essentials、mkvmerge / mkvpropedit v104.0、aria2c 1.37.0），检测顺序「设置路径 → 内置 → PATH → 常见位置」；二进制不进 git，许可证在 `resources/licenses/`。
 
 后台与自动更新：按 `checkIntervalMinutes`（最少 5 分钟）后台定时检查订阅；关闭窗口隐藏到系统托盘（托盘菜单：打开 / 检查订阅更新 / 检查应用更新 / 退出），有更新发系统通知；「设置 → 应用更新」支持 electron-updater 自动更新（仅 NSIS 安装版，依赖 GitHub Release 的 latest.yml；更新包缓存在 `%LOCALAPPDATA%\dsh-mikan-desktop-updater`，只保留当前一份 installer.exe）。
 

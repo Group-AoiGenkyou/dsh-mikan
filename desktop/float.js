@@ -51,7 +51,7 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
     lastStatuses: new Map(),
     lastUpdateSig: '',
     lastAppUpdateKey: '',
-    theme: { accent: '#f0a53a', dark: true },
+    theme: { theme: 'default', accent: '#f0a53a', bgUrl: '', bgCrop: { x: 0, y: 0, w: 1, h: 1 }, bgBlur: 6, bgDim: 35, cardOpacity: 92 },
   };
 
   function loadPrefs() {
@@ -355,8 +355,22 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
     ipcMain.on('float:dragEnd', () => dragEnd());
     ipcMain.handle('float:getPos', () => ({ ok: true, ...state.pos }));
     ipcMain.on('float:applyTheme', (_e, theme = {}) => {
-      const accent = /^#[0-9a-fA-F]{6}$/.test(String(theme && theme.accent || '')) ? String(theme.accent) : '#f0a53a';
-      state.theme = { accent, dark: theme.dark !== false };
+      const t = theme && typeof theme === 'object' ? theme : {};
+      const themeId = ['default', 'midnight', 'sakura', 'mint', 'paper'].includes(t.theme) ? t.theme : 'default';
+      const accent = /^#[0-9a-fA-F]{6}$/.test(String(t.accent || '')) ? String(t.accent) : '';
+      const bgUrl = typeof t.bgUrl === 'string' && /^file:/i.test(t.bgUrl) ? t.bgUrl : '';
+      const cr = t.bgCrop && typeof t.bgCrop === 'object' ? t.bgCrop : {};
+      let cw = Number(cr.w); let ch = Number(cr.h); let cx = Number(cr.x); let cy = Number(cr.y);
+      if (![cw, ch, cx, cy].every(Number.isFinite)) { cw = 1; ch = 1; cx = 0; cy = 0; }
+      cw = Math.max(0.05, Math.min(1, cw)); ch = Math.max(0.05, Math.min(1, ch));
+      cx = Math.max(0, Math.min(1 - cw, cx)); cy = Math.max(0, Math.min(1 - ch, cy));
+      state.theme = {
+        theme: themeId, accent, bgUrl,
+        bgCrop: { x: cx, y: cy, w: cw, h: ch },
+        bgBlur: Math.max(0, Math.min(24, Number(t.bgBlur) || 0)),
+        bgDim: Math.max(0, Math.min(80, Number(t.bgDim) || 0)),
+        cardOpacity: Math.max(40, Math.min(100, Number(t.cardOpacity) || 100)),
+      };
       sendToPanel('float:theme', state.theme);
     });
     ipcMain.handle('float:getEnabled', () => ({ ok: true, enabled: state.enabled }));

@@ -2,9 +2,10 @@
  * 内置工具的在线更新（FFmpeg / MKVToolNix）。
  *
  * 两个上游都没有「自更新」接口，所以这里自己来：
- *   查最新版本 → 下载官方发布包 → SHA-256 校验 → 用 7za 解压 → 替换 resources/bin 下的 exe
- *   同时更新 resources/licenses 里对应的许可文本。
+ *   查最新版本 → 下载官方发布包 → SHA-256 校验 → 用 7za 解压 → 把 exe 替换到 installDir（桌面端为用户数据目录 tools/bin）
+ *   同时更新 licenseDir 里对应的许可文本。
  *
+ * 不再写安装目录 resources/bin —— 那里只放安装包自带的基础版本，App 升级不会刷掉用户更新的工具。
  * 只处理内置版本（bundled）；用户手动填了自定义工具路径时不影响自定义路径。
  */
 import fs from 'node:fs';
@@ -222,7 +223,7 @@ function replaceFile(src, dest) {
 
 /* ---------------- 各工具的更新流程 ---------------- */
 
-async function updateFfmpeg({ proxy, bundledDir, work, report }) {
+async function updateFfmpeg({ proxy, bundledDir, installDir, licenseDir, work, report }) {
   const latest = await fetchFfmpegLatest(proxy);
   const shaRes = await fetchText(FFMPEG_SHA_URL, { proxy, timeout: 20000 });
   if (shaRes.status !== 200) throw new Error('获取 FFmpeg 校验值失败：HTTP ' + shaRes.status);
@@ -247,14 +248,15 @@ async function updateFfmpeg({ proxy, bundledDir, work, report }) {
   const readme = walkFiles(extractDir, (f) => /^README(\.txt|\.md)?$/i.test(path.basename(f)))[0];
 
   report({ phase: 'install', latest });
-  replaceFile(exe, path.join(bundledDir, 'ffmpeg.exe'));
-  const licDest = path.join(bundledDir, '..', 'licenses');
+  const destDir = installDir || bundledDir;
+  replaceFile(exe, path.join(destDir, 'ffmpeg.exe'));
+  const licDest = licenseDir || path.join(destDir, '..', 'licenses');
   if (lic) replaceFile(lic, path.join(licDest, 'ffmpeg-LICENSE.txt'));
   if (readme) replaceFile(readme, path.join(licDest, 'ffmpeg-README.txt'));
   return { latest, installed: ['ffmpeg.exe'] };
 }
 
-async function updateMkvtoolnix({ proxy, bundledDir, work, report }) {
+async function updateMkvtoolnix({ proxy, bundledDir, installDir, licenseDir, work, report }) {
   const latest = await fetchMkvLatest(proxy);
   const fileName = `mkvtoolnix-64-bit-${latest}.7z`;
   const sumsRes = await fetchText(`${MKT_RELEASE_BASE}/${latest}/sha256sums.txt`, { proxy, timeout: 30000 });
@@ -287,10 +289,11 @@ async function updateMkvtoolnix({ proxy, bundledDir, work, report }) {
   for (const w of want) if (!found[w]) throw new Error('压缩包里没找到 ' + w);
 
   report({ phase: 'install', latest });
-  for (const w of want) replaceFile(found[w], path.join(bundledDir, w));
+  const destDir = installDir || bundledDir;
+  for (const w of want) replaceFile(found[w], path.join(destDir, w));
 
   // 许可文本：官方包里 doc/COPYING.txt、doc/README.txt、doc/licenses/*
-  const licDest = path.join(bundledDir, '..', 'licenses', 'mkvtoolnix');
+  const licDest = licenseDir ? path.join(licenseDir, 'mkvtoolnix') : path.join(destDir, '..', 'licenses', 'mkvtoolnix');
   const copying = walkFiles(extractDir, (f) => /^COPYING(\.txt)?$/i.test(path.basename(f)) && /[\\/]doc[\\/]/i.test(f))[0];
   const readme = walkFiles(extractDir, (f) => /^README(\.txt|\.md)?$/i.test(path.basename(f)) && /[\\/]doc[\\/]/i.test(f))[0];
   if (copying) replaceFile(copying, path.join(licDest, 'COPYING'));
@@ -304,21 +307,24 @@ async function updateMkvtoolnix({ proxy, bundledDir, work, report }) {
 /**
  * 下载并替换一个内置工具。
  * @param {'ffmpeg'|'mkvtoolnix'} tool
- * @param {{proxy?: string, bundledDir: string, workDir: string, onProgress?: Function}} opts
+ * @param {{proxy?: string, bundledDir: string, installDir?: string, licenseDir?: string, workDir: string, onProgress?: Function}} opts
  */
-export async function updateBundledTool(tool, { proxy = '', bundledDir, workDir, onProgress } = {}) {
+export async function updateBundledTool(tool, { proxy = '', bundledDir, installDir = '', licenseDir = '', workDir, onProgress } = {}) {
   let work = '';
   const report = (data) => { try { onProgress?.({ tool, ...data }); } catch { /* ignore */ } };
   try {
     if (tool !== 'ffmpeg' && tool !== 'mkvtoolnix') throw new Error('未知工具：' + tool);
-    if (!bundledDir) throw new Error('缺少内置工具目录');
-    fs.mkdirSync(bundledDir, { recursive: true });
+    if (!bundledDir && !installDir) throw new Error('缺少内置工具目录');
+    const destDir = installDir || bundledDir;
+    fs.mkdirSync(destDir, { recursive: true });
+    if (bundledDir) fs.mkdirSync(bundledDir, { recursive: true });
+    if (licenseDir) fs.mkdirSync(licenseDir, { recursive: true });
     fs.mkdirSync(workDir, { recursive: true });
     work = path.join(workDir, `${tool}-${Date.now()}`);
     fs.mkdirSync(work, { recursive: true });
     const result = tool === 'ffmpeg'
-      ? await updateFfmpeg({ proxy, bundledDir, work, report })
-      : await updateMkvtoolnix({ proxy, bundledDir, work, report });
+      ? await updateFfmpeg({ proxy, bundledDir, installDir: destDir, licenseDir, work, report })
+      : await updateMkvtoolnix({ proxy, bundledDir, installDir: destDir, licenseDir, work, report });
     return { ok: true, tool, ...result };
   } catch (err) {
     return { ok: false, tool, reason: zhError(err) };
