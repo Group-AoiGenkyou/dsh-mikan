@@ -197,7 +197,7 @@ window.__ModuleLoader__.load({
           '确认后才会真正交给下载器，不会自动下载。',
         ]],
         ['搜索资源', [
-          '选源并输入关键词，点「检索」：结果在弹窗里显示，可「显示更多 / 显示全部」，每条可「加入点单」。',
+          '选源并输入关键词，点「检索」：结果在弹窗里显示。蜜柑一次最多取 1000 条、其他源最多取 100 条，先显示 30 条，可「显示更多 / 显示全部」，每条可「加入点单」。',
           '蜜柑用中文名搜。',
           'nyaa 中/日/英都可以直接输：中文会先自动转成罗马音再检索（nyaa 主要按罗马音索引），转不出来就用原文搜；结果带做种数。',
           '筛选项随源能力变化；中文名搜不到时先用名称转换查一下别名，错一个字也能认出来。',
@@ -946,6 +946,12 @@ window.__ModuleLoader__.load({
       const srcResults = srcSearch.results;
       const srcShowing = srcSearch.showing;
       const srcSources = srcSearch.sources;
+      // 0.4.5-beta.1：插件端搜索也一次取到源上限（蜜柑搜索页 1000 条；其他源 100 条），
+      // 「显示更多 / 显示全部」按已获取条数展示，不再固定只取 60 条。
+      const srcItems = (srcResults && srcResults.items) || [];
+      const srcFetched = srcItems.length;
+      const srcKnownTotal = Math.max(srcFetched, Number(srcResults && srcResults.total) || 0);
+      const srcShown = Math.min(srcShowing, srcFetched);
       const setSrcSource = fieldSetter(setSrcSearch, 'source');
       const setSrcQuery = fieldSetter(setSrcSearch, 'query');
       const setSrcFilters = fieldSetter(setSrcSearch, 'filters');
@@ -1175,7 +1181,8 @@ window.__ModuleLoader__.load({
         const source = (typeof sourceId === 'string' && sourceId) || srcSource || 'mikan';
         setBusy('source');
         try {
-          const params = new URLSearchParams({ source, q, limit: '60' });
+          const maxFetch = source === 'mikan' ? 1000 : 100;
+          const params = new URLSearchParams({ source, q, limit: String(maxFetch) });
           for (const [k, v] of Object.entries(srcFilters || {})) {
             if (v !== '' && v != null) params.set(k, String(v));
           }
@@ -1849,11 +1856,11 @@ window.__ModuleLoader__.load({
           onClose: () => { setDialog(null); setSrcResults(null); },
         }, h('div', null,
           h('div', { style: { ...muted, marginBottom: 10 } },
-            `来源：${srcResults.source || '—'} · 共 ${srcResults.total} 条${srcResults.translated ? `（已转换为 ${srcResults.usedTerm} 后检索）` : ''}`),
-          (srcResults.items || []).length === 0
+          `来源：${srcResults.source || '—'} · 共 ${srcKnownTotal} 条${srcKnownTotal > srcFetched ? `（当前源最多返回 ${srcFetched} 条）` : ''}${srcResults.translated ? `（已转换为 ${srcResults.usedTerm} 后检索）` : ''}`),
+          srcFetched === 0
             ? h('div', { style: muted }, '没有结果。可以换个名称试试，中文、日文、英文都可以。')
             : h('div', null,
-              srcResults.items.slice(0, srcShowing).map((it, i) => h('div', { key: it.id || i, style: row },
+              srcItems.slice(0, srcShowing).map((it, i) => h('div', { key: it.id || i, style: row },
                 h('div', { style: { flex: 1 } },
                   h('div', { style: { fontSize: 13, lineHeight: 1.35 } }, it.title),
                   h('div', { style: muted },
@@ -1867,12 +1874,12 @@ window.__ModuleLoader__.load({
                     ].filter(Boolean).join(' · '))),
                 h('button', { disabled: Boolean(busy), onClick: () => addSourceToOrder(it) },
                   busy === 'source-add' ? '处理中…' : '加入点单'))),
-              srcResults.items.length > srcShowing
+              srcFetched > srcShowing
                 ? h('div', { style: { display: 'flex', gap: 8, justifyContent: 'center', marginTop: 14 } },
                   h('button', { onClick: () => setSrcShowing((n) => n + 30) },
-                    `显示更多（已显示 ${Math.min(srcShowing, srcResults.items.length)} / ${srcResults.total}）`),
-                  h('button', { onClick: () => setSrcShowing(srcResults.items.length) },
-                    `显示全部（${srcResults.total}）`))
+                    `显示更多（已显示 ${srcShown} / ${srcFetched}）`),
+                  h('button', { onClick: () => setSrcShowing(srcFetched) },
+                    `显示全部（${srcFetched}）`))
                 : null))) : null,
 
         dialog && dialog.type === 'manual' ? h(ManualDialog, { onClose: () => setDialog(null) }) : null,

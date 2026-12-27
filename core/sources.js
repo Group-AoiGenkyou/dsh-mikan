@@ -76,7 +76,9 @@ export function createMikanSource({ searchReleases, getBase }) {
         // mikan 特有的系列聚合，界面可以继续用
         series: res.series || [],
         seriesTotal: res.seriesTotal ?? (res.series || []).length,
-        allTotal: res.total ?? items.length,
+          // 无筛选时 allTotal 是源实际总条数；有筛选时只把这个筛选后的数量当已知总数，
+          // 否则界面会把「源原始总数」和「当前筛选后已获取数」混在一起显示成假的源上限。
+          allTotal: out.length === items.length ? (res.total ?? items.length) : out.length,
       };
     },
   });

@@ -1,4 +1,9 @@
 import { DESKTOP_MANUAL } from './manual.js';
+import { createAgentRender } from './agent-render.js';
+import {
+  clampSearchLimit, searchKnownTotal, initialSearchFetchLimit, createSearchPaging,
+  hasMoreSearch, canFetchMoreSearch, searchNextTarget, revealMoreSearch, applySearchResult, searchShownNow,
+} from './search-paging.js';
 
 const api = window.dshMikan;
 const $ = (id) => document.getElementById(id);
@@ -58,6 +63,24 @@ if (api.windowIsMaximized) api.windowIsMaximized().then((r) => { if (r && r.ok) 
 if (api.onWindowMaximized) api.onWindowMaximized((d) => updateWindowMaxButton(Boolean(d && d.maximized)));
 
 /* ---------------- 顶部工具状态 ---------------- */
+
+function renderToolActiveInfo(state) {
+  const node = $('cfgToolActiveInfo');
+  if (!node) return;
+  const one = (key, name) => {
+    const s = state && state[key];
+    if (!s) return name + ' 未检测';
+    const ver = String(s.version || '').trim();
+    return name + (ver ? ' ' + (/^v/i.test(ver) ? ver : (key === 'ffmpeg' ? ver : 'v' + ver)) : '') + '（' + (s.source === 'user' ? '用户更新' : '内置') + '）';
+  };
+  node.textContent = '当前生效：' + one('mkvtoolnix', 'MKVToolNix') + ' · ' + one('ffmpeg', 'FFmpeg');
+}
+async function refreshToolActiveInfo() {
+  try {
+    const r = await api.toolsStatus?.();
+    if (r && r.ok) renderToolActiveInfo(r.state);
+  } catch { /* ignore */ }
+}
 
 function renderTools() {
   const t = state.tools;
@@ -680,12 +703,13 @@ let bangumiData = null;
 let worksData = null;
 let worksGroupByLang = false;
 let worksLimit = 60;
-let srcShowing = 30;
+// 搜索分页状态挂在 overlay.search 上（见 search-paging.js）
 
 function closeOverlay() {
   $('overlay').classList.add('hidden');
   overlay.type = null;
   overlay.data = null;
+  overlay.search = null;
   $('overlayTitle').textContent = '';
   $('overlayActions').textContent = '';
   $('overlayContent').textContent = '';
@@ -1380,27 +1404,40 @@ async function doSearch() {
     const v = String(node.value || '').trim();
     if (v) filters[node.dataset.key] = v;
   });
+  // 0.4.5-beta.1（修复）：搜索栏的数字只决定首屏/每次展开显示多少条；后端首屏尽量一次取到源上限（nyaa 取 hash 除外，避免逐条详情过慢）
+  const initialLimit = clampSearchLimit($('searchLimit').value, 20);
+  const withHash = src.id === 'nyaa' && $('searchWithHash').checked;
+  const fetchLimit = initialSearchFetchLimit({ source: src.id, withHash, initialLimit });
   setMsg('searchMsg', '搜索中…');
   try {
     const r = await api.sourcesSearch({
       source: src.id,
       keyword: q,
       filters,
-      limit: Number($('searchLimit').value) || 20,
-      withHash: src.id === 'nyaa' && $('searchWithHash').checked,
+      limit: fetchLimit,
+      withHash,
     });
     if (!r || !r.ok) { setMsg('searchMsg', (r && r.reason) || '搜索失败', true); return; }
     setMsg('searchMsg', '');
-    openSearchOverlay(r);
+    openSearchOverlay(r, { source: src.id, keyword: q, filters, withHash, initialLimit, fetchedLimit: fetchLimit });
   } catch (err) {
     setMsg('searchMsg', '搜索失败：' + (err && err.message ? err.message : err), true);
   }
 }
 
-function openSearchOverlay(r) {
+function openSearchOverlay(r, meta = {}) {
   overlay.type = 'search';
   overlay.data = r;
-  srcShowing = 30;
+  overlay.search = createSearchPaging(r, {
+    ...meta,
+    source: meta.source || r.source || '',
+    keyword: meta.keyword || r.query || '',
+    fetchedLimit: meta.fetchedLimit || initialSearchFetchLimit({
+      source: meta.source || r.source || '',
+      withHash: Boolean(meta.withHash),
+      initialLimit: meta.initialLimit || 20,
+    }),
+  });
   showOverlay();
   overlayNotice('');
   setOverlayTitle([{ text: `资源搜索 · ${r.query || ''}${r.usedTerm ? ' → ' + r.usedTerm : ''}`, strong: true }]);
@@ -1408,17 +1445,71 @@ function openSearchOverlay(r) {
   renderSearchOverlay();
 }
 
+/** 「显示更多 / 显示全部」：先展开已获取的结果；已展示完但后端还能取更多时（如 nyaa 取 hash）再按需请求。 */
+async function doSearchMore(state, all = false) {
+  if (!state || state.loading || overlay.type !== 'search' || overlay.search !== state) return;
+  if (!all && revealMoreSearch(state)) {
+    renderSearchOverlay();
+    return;
+  }
+  if (!canFetchMoreSearch(state)) {
+    if (all) {
+      state.showing = Array.isArray(state.data && state.data.items) ? state.data.items.length : 0;
+      renderSearchOverlay();
+    }
+    return;
+  }
+  const targetLimit = searchNextTarget(state, all);
+  state.loading = true;
+  overlayNotice(all ? `正在获取全部结果（最多 ${state.maxLimit} 条）…` : '正在加载更多结果…');
+  renderSearchOverlay();
+  try {
+    const r = await api.sourcesSearch({
+      source: state.source,
+      keyword: state.keyword,
+      filters: state.filters,
+      limit: targetLimit,
+      withHash: state.withHash,
+    });
+    if (overlay.type !== 'search' || overlay.search !== state) return; // 已关闭或重新搜索：丢弃旧请求结果
+    if (!r || !r.ok) {
+      state.loading = false;
+      overlayNotice('加载更多失败：' + ((r && r.reason) || '未知原因'), true);
+      renderSearchOverlay();
+      return;
+    }
+    applySearchResult(state, r, { all, targetLimit });
+    overlayNotice('');
+    renderSearchOverlay();
+  } catch (err) {
+    if (overlay.type !== 'search' || overlay.search !== state) return;
+    state.loading = false;
+    overlayNotice('加载更多失败：' + (err && err.message ? err.message : err), true);
+    renderSearchOverlay();
+  }
+}
+
 function renderSearchOverlay() {
-  if (overlay.type !== 'search' || !overlay.data) return;
+  if (overlay.type !== 'search' || !overlay.data || !overlay.search) return;
   const r = overlay.data;
+  const state = overlay.search;
   const items = r.items || [];
   const box = overlayContent();
   box.textContent = '';
-  box.appendChild(el('div', 'pair-meta', `来源：${r.source || '—'} · 共 ${r.total || items.length} 条${r.reason ? ' · ' + r.reason : ''}`));
+  const knownTotal = searchKnownTotal(r);
+  const shownNow = searchShownNow(state);
+  const meta = [`来源：${r.source || '—'}`, `共 ${knownTotal} 条`];
+  if (shownNow < items.length) meta.push(`已显示 ${shownNow} 条`);
+  if (knownTotal > items.length) {
+    if (state.fetchedLimit >= state.maxLimit) meta.push(`当前源最多返回 ${items.length} 条`);
+    else meta.push(`已获取 ${items.length} 条，可继续加载`);
+  }
+  if (r.reason) meta.push(r.reason);
+  box.appendChild(el('div', 'pair-meta', meta.join(' · ')));
   if (items.length === 0) { box.appendChild(el('p', 'hint', '没有结果。换个关键词，或换一个源试试。')); return; }
   const list = el('div', 'browse-list');
   list.style.marginTop = '8px';
-  for (const it of items.slice(0, srcShowing)) {
+  for (const it of items.slice(0, state.showing)) {
     const row = el('div', 'browse-row');
     row.style.cursor = 'default';
     const main = el('div', 'browse-row-main');
@@ -1452,18 +1543,32 @@ function renderSearchOverlay() {
     list.appendChild(row);
   }
   box.appendChild(list);
-  if (items.length > srcShowing) {
+  // 只要还有已获取未展示的结果，或源还能继续取更多（nyaa 取 hash / 源 total 大于已获取），就显示按钮
+  if (hasMoreSearch(state)) {
     const bar = el('div', 'action-bar');
-    const b1 = el('button', 'btn small', `显示更多（已显示 ${Math.min(srcShowing, items.length)} / ${r.total || items.length}）`);
+    const moreLabel = state.loading ? '加载中…' : (shownNow < items.length
+      ? `显示更多（已显示 ${shownNow} / ${items.length}）`
+      : `显示更多（继续获取，已获取 ${items.length} 条）`);
+    const b1 = el('button', 'btn small', moreLabel);
     b1.type = 'button';
-    b1.addEventListener('click', () => { srcShowing += 30; renderSearchOverlay(); });
+    b1.disabled = Boolean(state.loading);
+    b1.addEventListener('click', () => { doSearchMore(state, false); });
     bar.appendChild(b1);
-    const b2 = el('button', 'btn small', `显示全部（${r.total || items.length}）`);
+    const allLabel = state.loading ? '加载中…' : (canFetchMoreSearch(state)
+      ? `显示全部（继续获取，最多 ${state.maxLimit} 条）`
+      : `显示全部（${items.length}）`);
+    const b2 = el('button', 'btn small', allLabel);
     b2.type = 'button';
-    b2.addEventListener('click', () => { srcShowing = items.length; renderSearchOverlay(); });
+    b2.disabled = Boolean(state.loading);
+    b2.addEventListener('click', () => { doSearchMore(state, true); });
     bar.appendChild(b2);
     box.appendChild(bar);
   }
+}
+
+// 仅自动化冒烟测试使用：DSH_MIKAN_SMOKE_EXTRA=searchPaging045 时允许用模拟结果驱动弹层分页，不暴露给普通用户界面
+if (api && api.smokeExtra === 'searchPaging045') {
+  window.__dshSmokeSearch = { openSearchOverlay, overlay };
 }
 
 /* ---- Agent（AI 交互，参照 DeepSeek 网页端：多轮对话 / 流式输出 / 深度思考 / 工具卡片 + 人工确认） ---- */
@@ -1494,176 +1599,13 @@ const AGENT_TOOL_LABELS = {
   source_search: '资源搜索',
 };
 
-function agentEscape(s) {
-  return String(s === undefined || s === null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function agentMaskSecrets(value, depth = 0) {
-  if (depth > 8) return value;
-  if (Array.isArray(value)) return value.map((v) => agentMaskSecrets(v, depth + 1));
-  if (value && typeof value === 'object') {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[k] = /password|passwd|secret|token|api[-_]?key|authorization/i.test(k) ? '***' : agentMaskSecrets(v, depth + 1);
-    }
-    return out;
-  }
-  return value;
-}
-
-function agentInlineMd(escaped) {
-  const ph = [];
-  const stash = (html) => { ph.push(html); return '\u0001' + (ph.length - 1) + '\u0001'; };
-  let s = String(escaped || '').replace(/`([^`\n]+)`/g, (m, c) => stash('<code>' + c + '</code>'));
-  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, t, u) => stash('<a href="' + u + '" data-href="' + u + '">' + t + '</a>'));
-  s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => ph[Number(i)] || '');
-  return s;
-}
-
-function agentMarkdown(raw) {
-  const blocks = [];
-  const rest = String(raw || '').replace(/```([\w+-]*)\n?([\s\S]*?)```/g, (m, lang, code) => {
-    blocks.push({ lang: lang || '', code });
-    return '\n@@AGENTCODE' + (blocks.length - 1) + '@@\n';
-  });
-  const lines = agentEscape(rest).split(/\r?\n/);
-  const out = [];
-  let list = null;
-  let para = [];
-  const flushPara = () => {
-    if (para.length) { out.push('<p>' + para.map(agentInlineMd).join('<br>') + '</p>'); para = []; }
-  };
-  const flushList = () => {
-    if (list) { out.push('<' + list.tag + '>' + list.items.map((it) => '<li>' + agentInlineMd(it) + '</li>').join('') + '</' + list.tag + '>'); list = null; }
-  };
-  for (const line of lines) {
-    const cm = line.match(/^@@AGENTCODE(\d+)@@$/);
-    if (cm) {
-      flushPara(); flushList();
-      const b = blocks[Number(cm[1])];
-      out.push('<pre class="agent-code"><code>' + agentEscape(b ? b.code : '') + '</code></pre>');
-      continue;
-    }
-    if (!line.trim()) { flushPara(); flushList(); continue; }
-    let m = line.match(/^(#{1,4})\s+(.*)$/);
-    if (m) {
-      flushPara(); flushList();
-      const lv = Math.min(4, m[1].length + 2);
-      out.push('<h' + lv + ' class="agent-h">' + agentInlineMd(m[2]) + '</h' + lv + '>');
-      continue;
-    }
-    m = line.match(/^\s*[-*]\s+(.*)$/);
-    if (m) {
-      flushPara();
-      if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; }
-      list.items.push(m[1]); continue;
-    }
-    m = line.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (m) {
-      flushPara();
-      if (!list || list.tag !== 'ol') { flushList(); list = { tag: 'ol', items: [] }; }
-      list.items.push(m[1]); continue;
-    }
-    if (list) { list.items[list.items.length - 1] += ' ' + line.trim(); continue; }
-    para.push(line);
-  }
-  flushPara(); flushList();
-  return out.join('');
-}
-
-function agentToolStatus(tc, resultMsg) {
-  if (resultMsg && resultMsg.meta) {
-    if (resultMsg.meta.denied) return ['已拒绝', 'denied'];
-    if (resultMsg.meta.ok) return ['完成', 'ok'];
-    return ['失败', 'fail'];
-  }
-  for (const p of agent.pendingConfirms.values()) if (p.toolCallId === tc.id) return ['等待确认', 'warn'];
-  return agent.streaming ? ['执行中…', 'pending'] : ['等待结果', 'pending'];
-}
-
-function agentToolCard(tc, resultMsg) {
-  const [statusText, statusCls] = agentToolStatus(tc, resultMsg);
-  const label = AGENT_TOOL_LABELS[tc.name] || tc.name;
-  let parsed = null;
-  try { parsed = JSON.parse(tc.arguments || '{}'); } catch { /* raw */ }
-  const argLine = JSON.stringify(agentMaskSecrets(parsed === null ? tc.arguments : parsed));
-  const card = el('div', 'agent-toolcard');
-  const det = document.createElement('details');
-  det.className = 'agent-tool-details';
-  const sum = document.createElement('summary');
-  sum.className = 'agent-tool-summary';
-  sum.innerHTML = '<span class="agent-tool-ico">🔧</span>'
-    + '<span class="agent-tool-name">' + agentEscape(label) + '</span>'
-    + '<span class="agent-tool-arg">' + agentEscape(argLine.length > 90 ? argLine.slice(0, 90) + '…' : argLine) + '</span>'
-    + '<span class="agent-tool-status ' + statusCls + '">' + agentEscape(statusText) + '</span>';
-  det.appendChild(sum);
-  const body = el('div', 'agent-tool-body');
-  body.appendChild(el('div', 'agent-tool-sub', '工具：' + tc.name + ' · 调用参数'));
-  const pre1 = el('pre', 'agent-tool-pre');
-  pre1.textContent = JSON.stringify(agentMaskSecrets(parsed === null ? { raw: tc.arguments } : parsed), null, 2);
-  body.appendChild(pre1);
-  if (resultMsg && resultMsg.meta && resultMsg.meta.preview) {
-    body.appendChild(el('div', 'agent-tool-sub', '执行结果'));
-    const pre2 = el('pre', 'agent-tool-pre');
-    pre2.textContent = resultMsg.meta.preview;
-    body.appendChild(pre2);
-  }
-  det.appendChild(body);
-  card.appendChild(det);
-  return card;
-}
-
-function agentAssistantRow(msg, toolResults) {
-  const row = el('div', 'agent-msg assistant');
-  row.appendChild(el('div', 'agent-avatar', '✦'));
-  const body = el('div', 'agent-body');
-  if (msg.error) {
-    const errBox = el('div', 'agent-error', '请求失败：' + msg.error);
-    body.appendChild(errBox);
-  } else {
-    if (msg.reasoning) {
-      const det = document.createElement('details');
-      det.className = 'agent-reasoning';
-      det.appendChild(el('summary', 'agent-reasoning-sum', '已深度思考'));
-      const rt = el('div', 'agent-reasoning-text', msg.reasoning);
-      rt.style.whiteSpace = 'pre-wrap';
-      det.appendChild(rt);
-      body.appendChild(det);
-    }
-    if (msg.content) {
-      const md = el('div', 'agent-md');
-      md.innerHTML = agentMarkdown(msg.content);
-      body.appendChild(md);
-    }
-    if (Array.isArray(msg.tool_calls)) {
-      for (const tc of msg.tool_calls) body.appendChild(agentToolCard(tc, toolResults.get(tc.id)));
-    }
-  }
-  row.appendChild(body);
-  return row;
-}
-
-function agentConfirmCard(p) {
-  const card = el('div', 'agent-confirm');
-  card.appendChild(el('div', 'agent-confirm-title', '需要你确认：' + (AGENT_TOOL_LABELS[p.name] || p.name) + '（' + p.name + '）'));
-  card.appendChild(el('div', 'agent-confirm-desc', 'Agent 请求执行写操作。只有你点「允许执行」后才会真正改动数据；点「拒绝」不会改变任何东西。'));
-  const pre = document.createElement('pre');
-  pre.className = 'agent-confirm-args';
-  pre.textContent = JSON.stringify(agentMaskSecrets(p.args || {}), null, 2);
-  card.appendChild(pre);
-  const row = el('div', 'agent-confirm-btnrow');
-  const allow = el('button', 'btn primary small', '允许执行');
-  allow.type = 'button';
-  allow.addEventListener('click', () => agentRespondConfirm(p.id, true));
-  const deny = el('button', 'btn small', '拒绝');
-  deny.type = 'button';
-  deny.addEventListener('click', () => agentRespondConfirm(p.id, false));
-  row.appendChild(allow); row.appendChild(deny);
-  card.appendChild(row);
-  return card;
-}
+// 0.4.5-beta.1：Agent 消息渲染已拆出到 renderer/agent-render.js（纯渲染模块独立可测）
+const { agentToolStatus, agentToolCard, agentAssistantRow, agentConfirmCard } = createAgentRender({
+  el,
+  getAgent: () => agent,
+  getToolLabels: () => AGENT_TOOL_LABELS,
+  onRespondConfirm: (id, allow) => agentRespondConfirm(id, allow),
+});
 
 function renderAgentConversation() {
   const box = $('agentMessages');
@@ -3184,6 +3126,7 @@ async function doToolUpdateRun() {
       state.tools = r.tools;
       renderTools();
     }
+    if (r && r.state) renderToolActiveInfo(r.state); else await refreshToolActiveInfo();
     if (r && r.ok) setMsg('cfgToolUpdateMsg', '内置工具更新完成');
     else {
       const bad = ((r && r.results) || []).find((x) => !x.ok);
@@ -3212,7 +3155,8 @@ api.onToolUpdateProgress((p) => {
   else if (p.phase === 'download') setMsg('cfgToolUpdateMsg', `下载 ${name}${p.latest ? ' ' + p.latest : ''} 中… ${(Number(p.bytes || 0) / 1048576).toFixed(1)} MB`);
   else if (p.phase === 'verify') setMsg('cfgToolUpdateMsg', `校验 ${name} 下载包…`);
   else if (p.phase === 'extract') setMsg('cfgToolUpdateMsg', `解压 ${name}…`);
-  else if (p.phase === 'install') setMsg('cfgToolUpdateMsg', `替换 ${name} 内置文件…`);
+  else if (p.phase === 'validate') setMsg('cfgToolUpdateMsg', `校验 ${name} 新版本…`);
+  else if (p.phase === 'install') setMsg('cfgToolUpdateMsg', `切换 ${name} 生效版本…`);
 });
 
 /* ================= 初始化 ================= */
@@ -3227,7 +3171,7 @@ api.onToolUpdateProgress((p) => {
       $('biliPath').value = state.config.biliCachePath || '';
       fillSettings(state.config);
     }
-    if (tools && tools.ok) state.tools = tools;
+    if (tools && tools.ok) { state.tools = tools; if (tools.state) renderToolActiveInfo(tools.state); else refreshToolActiveInfo(); }
     $('ver').textContent = state.info.version ? 'v' + state.info.version : '';
     $('appVer').textContent = state.info.version ? 'v' + state.info.version : '';
     renderTools();

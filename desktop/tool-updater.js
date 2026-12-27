@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fetchText } from '../lib/net.js';
 import { zhError } from '../lib/zh.js';
+import { installStagedTool } from './tool-installer.js';
 
 const FFMPEG_VERSION_URL = 'https://www.gyan.dev/ffmpeg/builds/release-version';
 const FFMPEG_ZIP_URL = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip';
@@ -223,7 +224,7 @@ function replaceFile(src, dest) {
 
 /* ---------------- 各工具的更新流程 ---------------- */
 
-async function updateFfmpeg({ proxy, bundledDir, installDir, licenseDir, work, report }) {
+async function updateFfmpeg({ proxy, bundledDir, stageDir, licenseStageDir, work, report }) {
   const latest = await fetchFfmpegLatest(proxy);
   const shaRes = await fetchText(FFMPEG_SHA_URL, { proxy, timeout: 20000 });
   if (shaRes.status !== 200) throw new Error('获取 FFmpeg 校验值失败：HTTP ' + shaRes.status);
@@ -247,16 +248,18 @@ async function updateFfmpeg({ proxy, bundledDir, installDir, licenseDir, work, r
   const lic = walkFiles(extractDir, (f) => /^LICENSE(\.txt)?$/i.test(path.basename(f)))[0];
   const readme = walkFiles(extractDir, (f) => /^README(\.txt|\.md)?$/i.test(path.basename(f)))[0];
 
-  report({ phase: 'install', latest });
-  const destDir = installDir || bundledDir;
-  replaceFile(exe, path.join(destDir, 'ffmpeg.exe'));
-  const licDest = licenseDir || path.join(destDir, '..', 'licenses');
-  if (lic) replaceFile(lic, path.join(licDest, 'ffmpeg-LICENSE.txt'));
-  if (readme) replaceFile(readme, path.join(licDest, 'ffmpeg-README.txt'));
+  // 只写暂存目录：等 updateBundledTool 完成版本校验后再由 installStagedTool 原子切换
+  fs.mkdirSync(stageDir, { recursive: true });
+  fs.copyFileSync(exe, path.join(stageDir, 'ffmpeg.exe'));
+  if (licenseStageDir) {
+    fs.mkdirSync(licenseStageDir, { recursive: true });
+    if (lic) fs.copyFileSync(lic, path.join(licenseStageDir, 'ffmpeg-LICENSE.txt'));
+    if (readme) fs.copyFileSync(readme, path.join(licenseStageDir, 'ffmpeg-README.txt'));
+  }
   return { latest, installed: ['ffmpeg.exe'] };
 }
 
-async function updateMkvtoolnix({ proxy, bundledDir, installDir, licenseDir, work, report }) {
+async function updateMkvtoolnix({ proxy, bundledDir, stageDir, licenseStageDir, work, report }) {
   const latest = await fetchMkvLatest(proxy);
   const fileName = `mkvtoolnix-64-bit-${latest}.7z`;
   const sumsRes = await fetchText(`${MKT_RELEASE_BASE}/${latest}/sha256sums.txt`, { proxy, timeout: 30000 });
@@ -288,44 +291,59 @@ async function updateMkvtoolnix({ proxy, bundledDir, installDir, licenseDir, wor
   }
   for (const w of want) if (!found[w]) throw new Error('压缩包里没找到 ' + w);
 
-  report({ phase: 'install', latest });
-  const destDir = installDir || bundledDir;
-  for (const w of want) replaceFile(found[w], path.join(destDir, w));
+  // 只写暂存目录：两个 exe 必须一起通过校验、一起切换
+  fs.mkdirSync(stageDir, { recursive: true });
+  for (const w of want) fs.copyFileSync(found[w], path.join(stageDir, w));
 
-  // 许可文本：官方包里 doc/COPYING.txt、doc/README.txt、doc/licenses/*
-  const licDest = licenseDir ? path.join(licenseDir, 'mkvtoolnix') : path.join(destDir, '..', 'licenses', 'mkvtoolnix');
-  const copying = walkFiles(extractDir, (f) => /^COPYING(\.txt)?$/i.test(path.basename(f)) && /[\\/]doc[\\/]/i.test(f))[0];
-  const readme = walkFiles(extractDir, (f) => /^README(\.txt|\.md)?$/i.test(path.basename(f)) && /[\\/]doc[\\/]/i.test(f))[0];
-  if (copying) replaceFile(copying, path.join(licDest, 'COPYING'));
-  if (readme) replaceFile(readme, path.join(licDest, 'README.md'));
-  for (const lf of walkFiles(extractDir, (f) => /[\\/]doc[\\/]licenses[\\/][^\\/]+$/i.test(f))) {
-    replaceFile(lf, path.join(licDest, path.basename(lf)));
+  // 许可文本先放暂存目录（官方包里 doc/COPYING.txt、doc/README.txt、doc/licenses/*）
+  if (licenseStageDir) {
+    const licDest = path.join(licenseStageDir, 'mkvtoolnix');
+    fs.mkdirSync(licDest, { recursive: true });
+    const copying = walkFiles(extractDir, (f) => /^COPYING(\.txt)?$/i.test(path.basename(f)) && /[\\/]doc[\\/]/i.test(f))[0];
+    const readme = walkFiles(extractDir, (f) => /^README(\.txt|\.md)?$/i.test(path.basename(f)) && /[\\/]doc[\\/]/i.test(f))[0];
+    if (copying) fs.copyFileSync(copying, path.join(licDest, 'COPYING'));
+    if (readme) fs.copyFileSync(readme, path.join(licDest, 'README.md'));
+    for (const lf of walkFiles(extractDir, (f) => /[\\/]doc[\\/]licenses[\\/][^\\/]+$/i.test(f))) {
+      fs.copyFileSync(lf, path.join(licDest, path.basename(lf)));
+    }
   }
   return { latest, installed: want };
 }
 
 /**
- * 下载并替换一个内置工具。
+ * 下载并更新一个内置工具（下载 → SHA-256 校验 → 解压到暂存 → 版本校验 → 原子切换 / 回滚）。
  * @param {'ffmpeg'|'mkvtoolnix'} tool
- * @param {{proxy?: string, bundledDir: string, installDir?: string, licenseDir?: string, workDir: string, onProgress?: Function}} opts
+ * @param {{proxy?: string, bundledDir: string, installDir?: string, previousRoot?: string, licenseDir?: string, workDir: string, probe?: Function, onProgress?: Function}} opts
  */
-export async function updateBundledTool(tool, { proxy = '', bundledDir, installDir = '', licenseDir = '', workDir, onProgress } = {}) {
+export async function updateBundledTool(tool, { proxy = '', bundledDir, installDir = '', previousRoot = '', licenseDir = '', workDir, probe, onProgress } = {}) {
   let work = '';
   const report = (data) => { try { onProgress?.({ tool, ...data }); } catch { /* ignore */ } };
   try {
     if (tool !== 'ffmpeg' && tool !== 'mkvtoolnix') throw new Error('未知工具：' + tool);
     if (!bundledDir && !installDir) throw new Error('缺少内置工具目录');
     const destDir = installDir || bundledDir;
-    fs.mkdirSync(destDir, { recursive: true });
+    const prevRoot = previousRoot || path.join(path.dirname(destDir), 'previous');
     if (bundledDir) fs.mkdirSync(bundledDir, { recursive: true });
     if (licenseDir) fs.mkdirSync(licenseDir, { recursive: true });
     fs.mkdirSync(workDir, { recursive: true });
     work = path.join(workDir, `${tool}-${Date.now()}`);
     fs.mkdirSync(work, { recursive: true });
+    const stageDir = path.join(work, 'stage');
+    const licenseStageDir = path.join(work, 'license-stage');
     const result = tool === 'ffmpeg'
-      ? await updateFfmpeg({ proxy, bundledDir, installDir: destDir, licenseDir, work, report })
-      : await updateMkvtoolnix({ proxy, bundledDir, installDir: destDir, licenseDir, work, report });
-    return { ok: true, tool, ...result };
+      ? await updateFfmpeg({ proxy, bundledDir, stageDir, licenseStageDir, work, report })
+      : await updateMkvtoolnix({ proxy, bundledDir, stageDir, licenseStageDir, work, report });
+    report({ phase: 'validate', latest: result.latest });
+    const installed = installStagedTool(tool, {
+      stageDir, licenseStageDir, installDir: destDir, previousRoot: prevRoot, licenseDir,
+      expectedVersion: result.latest, probe,
+    });
+    if (!installed.ok) throw new Error(installed.reason || '安装校验失败');
+    report({ phase: 'install', latest: result.latest });
+    return {
+      ok: true, tool, latest: result.latest, installed: result.installed,
+      version: installed.version, previousVersion: installed.previousVersion || '',
+    };
   } catch (err) {
     return { ok: false, tool, reason: zhError(err) };
   } finally {

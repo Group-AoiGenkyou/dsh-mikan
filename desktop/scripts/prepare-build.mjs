@@ -27,16 +27,12 @@ const copy = (from, to) => fs.cpSync(need(from), to, { recursive: true, force: t
 fs.rmSync(STAGE, { recursive: true, force: true });
 fs.mkdirSync(STAGE, { recursive: true });
 
-copy(path.join(DESKTOP, 'main.js'), path.join(STAGE, 'desktop', 'main.js'));
-copy(path.join(DESKTOP, 'tool-updater.js'), path.join(STAGE, 'desktop', 'tool-updater.js'));
-copy(path.join(DESKTOP, 'ai.js'), path.join(STAGE, 'desktop', 'ai.js'));
-copy(path.join(DESKTOP, 'ai-provider.js'), path.join(STAGE, 'desktop', 'ai-provider.js'));
-copy(path.join(DESKTOP, 'aria2.js'), path.join(STAGE, 'desktop', 'aria2.js'));
-copy(path.join(DESKTOP, 'float.js'), path.join(STAGE, 'desktop', 'float.js'));
-copy(path.join(DESKTOP, 'float-geometry.js'), path.join(STAGE, 'desktop', 'float-geometry.js'));
-copy(path.join(DESKTOP, 'tool-dirs.js'), path.join(STAGE, 'desktop', 'tool-dirs.js'));
-copy(path.join(DESKTOP, 'update-push-state.js'), path.join(STAGE, 'desktop', 'update-push-state.js'));
-copy(path.join(DESKTOP, 'preload.cjs'), path.join(STAGE, 'desktop', 'preload.cjs'));
+// 桌面壳根目录下的 JS/CJS 入口与模块全部复制（main / app-main / appearance / app-update / tools / tray-float / update-helper ...）
+for (const ent of fs.readdirSync(DESKTOP, { withFileTypes: true })) {
+  if (ent.isFile() && /\.(cjs|mjs|js)$/i.test(ent.name)) {
+    copy(path.join(DESKTOP, ent.name), path.join(STAGE, 'desktop', ent.name));
+  }
+}
 copy(path.join(DESKTOP, 'renderer'), path.join(STAGE, 'desktop', 'renderer'));
 copy(path.join(DESKTOP, 'resources', 'bin'), path.join(STAGE, 'desktop', 'resources', 'bin'));
 // 内置解压器只带 win/x64 的 7za.exe（从 devDependency 7zip-bin 取）；

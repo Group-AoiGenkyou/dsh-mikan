@@ -42,7 +42,7 @@ export function probeToolVersion(exePath, tool) {
       if (!m) return '';
       return m[1].split(/[-_+ ]/)[0] || m[1];
     }
-    const m = text.match(/mkvmerge\s+(v[\d.]+)/i);
+    const m = text.match(/mkv(?:merge|propedit)\s+(v[\d.]+)/i);
     return m ? m[1].replace(/^v/i, '') : '';
   } catch {
     return '';
@@ -152,7 +152,11 @@ export function syncActiveTools({ baseDir, userDir, activeDir, stateFile, probe 
   }
   try {
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    fs.writeFileSync(stateFile, JSON.stringify(next, null, 2), 'utf8');
+    // active-state 最后写，且先写临时文件再原子替换：文件没切好/进程中断时不会提前指向新版本
+    const tmpFile = stateFile + '.tmp-' + process.pid;
+    fs.writeFileSync(tmpFile, JSON.stringify(next, null, 2), 'utf8');
+    try { fs.renameSync(tmpFile, stateFile); }
+    catch { try { fs.copyFileSync(tmpFile, stateFile); } finally { try { fs.unlinkSync(tmpFile); } catch { /* ignore */ } } }
   } catch { /* ignore */ }
   return { activeDir, tools: choices, state: next };
 }

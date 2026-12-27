@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>追番助手 更新</title>
+  <link rel="stylesheet" href="./update-helper.css" />
+</head>
+<body data-phase="preparing">
+  <div class="wrap">
+    <div class="head">
+      <img class="logo" src="../../assets/icon-180.png" alt="" draggable="false" />
+      <div class="head-text">
+        <div class="app-name">追番助手 · 更新</div>
+        <div class="title" id="title">正在准备安装更新…</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="phase-row">
+        <span class="phase" id="phaseLabel">准备安装</span>
+        <span class="time" id="elapsed"></span>
+      </div>
+      <div class="bar" id="bar"><div class="bar-fill" id="barFill"></div></div>
+      <div class="message" id="message">请稍候…</div>
+      <div class="done-box hidden" id="doneBox">
+        <div class="done-sub" id="doneSub"></div>
+        <label class="check" for="launchApp"><input id="launchApp" type="checkbox" checked /> 启动 追番助手</label>
+      </div>
+      <div class="error-box hidden" id="errorBox">
+        <div class="error-title">更新没有完成</div>
+        <div class="error-text" id="errorText"></div>
+      </div>
+    </div>
+    <div class="actions" id="actions">
+      <button id="retryBtn" class="btn hidden" type="button">重试安装</button>
+      <button id="closeBtn" class="btn ghost hidden" type="button">关闭</button>
+      <button id="finishBtn" class="btn primary hidden" type="button">完成</button>
+    </div>
+  </div>
+  <script src="./update-helper.js"></script>
+</body>
+</html>

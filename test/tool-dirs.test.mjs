@@ -19,6 +19,22 @@ function mk(base, dir, names) {
   return d;
 }
 
+test('tool-dirs：损坏/缺失的用户版探测失败时回退到安装包内置版', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mikan-tools-'));
+  try {
+    const base = mk(root, 'base', ['ffmpeg.exe', 'mkvmerge.exe', 'mkvpropedit.exe']);
+    const user = mk(root, 'user', ['ffmpeg.exe', 'mkvmerge.exe', 'mkvpropedit.exe']);
+    const probe = (p, tool) => {
+      if (p.includes('user')) return ''; // 损坏的用户版
+      return tool === 'ffmpeg' ? '9.1' : '104.0';
+    };
+    const d = decideToolSources({ baseDir: base, userDir: user, probe });
+    assert.equal(d.ffmpeg.source, 'bundled');
+    assert.equal(d.mkvtoolnix.source, 'bundled');
+    assert.equal(d.mkvtoolnix.version, '104.0');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('tool-dirs：用户更新更高时选用户版，基础版更高/相等时选内置', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mikan-tools-'));
   try {

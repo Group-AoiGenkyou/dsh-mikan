@@ -354,7 +354,9 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
     }));
 
     // series 也受 limit 约束：全量返回会把输出撑大好几倍。
-    const cap = Math.max(1, Math.min(Number(limit) || 30, 100));
+    // 蜜柑搜索页本身一次返回最多 1000 条（页面上是客户端分页的 20 页 × 50 条）；
+    // 旧上限 100 是这里人工截断的，不是站点 RSS 限制。提高到 1000，其他源仍各自保留上限。
+    const cap = Math.max(1, Math.min(Number(limit) || 30, 1000));
     const seriesCap = Math.max(1, Math.min(cap, 10));
     const rankedSeries = ranked.map(([key, b]) => {
       const seasons = ids.get(key) || [];

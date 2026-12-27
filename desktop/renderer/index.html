@@ -94,7 +94,8 @@
           <label class="lbl" for="searchSource">源</label>
           <select id="searchSource" class="input"></select>
           <input id="searchKeyword" class="input grow" placeholder="关键词，如 摇曳露营" spellcheck="false" />
-          <input id="searchLimit" class="input" type="number" min="1" max="100" value="20" style="width:72px" title="条数上限" />
+          <label class="lbl" for="searchLimit" title="首屏显示条数；结果多时可继续点「显示更多」或「显示全部」">每次显示</label>
+          <input id="searchLimit" class="input" type="number" min="1" max="100" value="20" style="width:72px" title="首屏 / 每次展开显示的条数（可继续加载更多或显示全部）" aria-label="每次显示条数" />
           <span class="spacer"></span>
           <button id="searchBtn" class="btn primary" type="button">搜索</button>
         </div>
@@ -462,6 +463,7 @@
           <label class="field"><span class="lbl">mkvmerge 路径</span><input id="cfgMkvMergePath" class="input"></label>
           <label class="field"><span class="lbl">ffmpeg 路径</span><input id="cfgFfmpegPath" class="input"></label>
         </div>
+        <p id="cfgToolActiveInfo" class="hint" style="margin-top:8px">当前生效：检测中…</p>
         <div class="action-bar">
           <button id="cfgCheckToolsBtn" class="btn primary" type="button">检查工具更新</button>
           <button id="cfgUpdateToolsBtn" class="btn accent" type="button" disabled>更新内置工具</button>
