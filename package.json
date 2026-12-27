@@ -3,15 +3,15 @@
   "version": "0.4.5-beta.1",
   "description": "Anime tracker for DeepSeek Harness: browse Mikan seasons, follow subgroups, search multiple sources (Mikan, nyaa, Anime Garden, Bangumi Moe, dmhy, ACG.RIP, AniBT), queue releases for confirmation, then organise a local media library.",
   "type": "module",
-    "license": "SEE LICENSE IN LICENSE",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "琉璃羽Ryuribana",
   "repository": {
     "type": "git",
-      "url": "git+https://github.com/Group-AoiGenkyou/dsh-mikan.git"
+    "url": "git+https://github.com/Group-AoiGenkyou/dsh-mikan.git"
   },
-    "homepage": "https://github.com/Group-AoiGenkyou/dsh-mikan#readme",
+  "homepage": "https://github.com/Group-AoiGenkyou/dsh-mikan#readme",
   "bugs": {
-      "url": "https://github.com/Group-AoiGenkyou/dsh-mikan/issues"
+    "url": "https://github.com/Group-AoiGenkyou/dsh-mikan/issues"
   },
   "keywords": [
     "dsh",
