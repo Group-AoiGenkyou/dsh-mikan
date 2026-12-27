@@ -8,8 +8,10 @@ import { promisify } from 'node:util';
 import { checkToolUpdates, updateBundledTool } from './tool-updater.js';
 import { syncActiveTools, probeToolVersion } from './tool-dirs.js';
 import { validateToolDirectory, restorePreviousTool, removeUserToolFiles } from './tool-installer.js';
+import { NOOP_LOG } from './diag-log.js';
 
-export function createTools({ baseDir, binDir, getService, sendToWindow, handle }) {
+export function createTools({ baseDir, binDir, getService, sendToWindow, handle, log = null }) {
+  const tlog = log || NOOP_LOG;
   const userBinDir = path.join(baseDir, 'tools', 'bin');
   const userLicenseDir = path.join(baseDir, 'tools', 'licenses');
   const userPrevDir = path.join(baseDir, 'tools', 'previous');
@@ -88,12 +90,17 @@ export function createTools({ baseDir, binDir, getService, sendToWindow, handle 
     register('tools:state', () => ({ ok: true, state: activeToolsState, activeDir }));
     register('tools:updateCheck', async () => {
       const cfg = await getService().loadConfig();
+      const startedAt = Date.now();
+      tlog.info('update check start', { proxy: cfg.proxy ? 'configured' : '' });
       const r = await checkToolUpdates({ proxy: String(cfg.proxy || ''), current: await bundledVersions() });
+      tlog.info('update check done', { ms: Date.now() - startedAt, ffmpeg: r.tools && r.tools.ffmpeg ? { ok: r.tools.ffmpeg.ok, current: r.tools.ffmpeg.current, latest: r.tools.ffmpeg.latest, upToDate: r.tools.ffmpeg.upToDate, reason: r.tools.ffmpeg.reason || '' } : null, mkvtoolnix: r.tools && r.tools.mkvtoolnix ? { ok: r.tools.mkvtoolnix.ok, current: r.tools.mkvtoolnix.current, latest: r.tools.mkvtoolnix.latest, upToDate: r.tools.mkvtoolnix.upToDate, reason: r.tools.mkvtoolnix.reason || '' } : null });
       return { ok: true, ...r };
     });
     register('tools:updateRun', async () => {
       if (toolUpdateBusy) return { ok: false, reason: '正在更新内置工具，请稍候' };
       toolUpdateBusy = true;
+      const startedAt = Date.now();
+      tlog.info('update run start');
       try {
         const svc = getService();
         const cfg = await svc.loadConfig();
@@ -105,6 +112,7 @@ export function createTools({ baseDir, binDir, getService, sendToWindow, handle 
           const info = check.tools[tool];
           if (!info || !info.ok || info.upToDate) continue;
           sendToWindow('tool-update-progress', { tool, phase: 'start', latest: info.latest });
+          tlog.info('update tool start', { tool, latest: info.latest, current: info.current || '' });
           const r = await updateBundledTool(tool, {
             proxy,
             bundledDir: binDir,
@@ -113,7 +121,10 @@ export function createTools({ baseDir, binDir, getService, sendToWindow, handle 
             licenseDir: userLicenseDir,
             workDir,
             probe: probeToolVersion,
-            onProgress: (p) => sendToWindow('tool-update-progress', p),
+            onProgress: (p) => {
+              sendToWindow('tool-update-progress', p);
+              if (['download', 'verify', 'extract', 'validate', 'install'].includes(p.phase)) tlog.info('update tool progress', { tool: p.tool, phase: p.phase, latest: p.latest || '', bytes: p.bytes || 0 });
+            },
           });
           if (r.ok) {
             const recovery = recoverActiveToolAfterUpdate(tool, r.latest);
@@ -124,13 +135,18 @@ export function createTools({ baseDir, binDir, getService, sendToWindow, handle 
               r.reason = recovery.ok ? '更新后校验失败，已回滚到上一版用户工具' : (recovery.reason || '更新后校验失败，已回退到内置版本');
             }
           }
+          tlog[r.ok ? 'info' : 'warn']('update tool result', { tool, ok: r.ok, version: r.version || '', latest: r.latest || '', rolledBack: Boolean(r.rolledBack), fallback: Boolean(r.fallback), reason: r.reason || '' });
           results.push(r);
         }
         refreshActiveTools();
         svc.resetMkvCache();
         try { svc.resetEnv(); } catch { /* ignore */ }
         const [mkv, ff] = await Promise.all([svc.mkvInfo(), svc.ffmpegInfo()]);
+        tlog.info('update run done', { ms: Date.now() - startedAt, ok: results.every((r) => r.ok), results: results.map((r) => ({ tool: r.tool, ok: r.ok, version: r.version || '', reason: r.reason || '' })), state: activeToolsState });
         return { ok: results.every((r) => r.ok), results, tools: { mkv, ffmpeg: ff }, state: activeToolsState };
+      } catch (err) {
+        tlog.error('update run failed', { ms: Date.now() - startedAt, message: err && err.message ? err.message : String(err) });
+        throw err;
       } finally {
         toolUpdateBusy = false;
       }

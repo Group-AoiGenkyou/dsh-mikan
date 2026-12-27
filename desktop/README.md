@@ -10,13 +10,17 @@ npm install
 npm start
 ```
 
-## 现状（0.4.5-beta.1）
+## 现状（0.4.5-beta.2）
 
 - **悬浮窗**（mikan 图标占位）：悬停展开漫画对话框（底栏：内置下载 / 消息 / 对话），单击固定、双击打开主窗口；新消息自动弹出；任务进度、下载完成 / 订阅更新 / 应用更新消息与迷你 Agent 对话都在这里。右键「隐藏悬浮窗」、设置页开关；多显示器 / 不同 DPI 下自动选气泡方向与尾巴，拖拽位置持久化
 
 - **悬浮窗外观（0.4.4-beta.3）**：悬浮窗气泡完整跟随主题 + 自定义主色（深色浅字 / 浅色深字）；可选背景图片（默认不启用，也不默认跟随主窗口）；启用后默认单独上传悬浮窗背景图片（与主窗口背景互不影响），想用主窗口背景需手动勾选「跟随主窗口背景图」；支持自定义裁切区域（拖动/缩放手柄，固定气泡比例 348:428）、模糊、遮罩、内容卡片不透明度；`ui-prefs.json` 持久化，源图复制到应用数据目录
 
 - **内置工具持久化（0.4.4-beta.3）**：内置 MKVToolNix 升级到 v104.0；「更新内置工具」下载的 FFmpeg / MKVToolNix 写入 `%APPDATA%\dsh-mikan-desktop\tools\bin`，桌面端升级不再覆盖，启动时与安装包基础版比较版本取更高者（`tools/active`）
+
+- **0.4.5-beta.2**：修复内置 aria2c 状态查询超时被误判为引擎不可用并清空任务；合并主窗口 / 悬浮窗 / 后台通知的并发任务查询，超时自动重试并保留上次任务列表，错误提示中文化；新增桌面端统一诊断日志（`%APPDATA%\\dsh-mikan-desktop\\logs\\app.log`，覆盖启动/窗口/订阅/搜索/下载/工具更新/应用更新/Agent/Renderer 异常等，设置页最后一行有「打开日志文件夹」按钮和日志路径）
+- **0.4.5-beta.2 补充**：设置 → 下载器新增「自动做种」可选开关（默认关）；仅内置 aria2c 的 BT/磁力任务有效，开启后之后新加入的任务做完继续做种不限制分享率，做种不占新下载并发，状态显示「做种中」；关闭会立即暂停正在做种的任务。下载页 BT 任务支持「开始做种」/「暂停做种」互斥切换按钮，已完成任务会先校验本地文件再重新挂载做种；下载页底部日志行已移除，日志文件夹入口位于设置页最后一行
+- **0.4.5-beta.2 悬浮窗修复**：切到主窗口/其他应用时图标重新置顶，未固定气泡自动收起；气泡标题栏可拖动，右上角新增「×」关闭按钮，不再出现只剩对话框、无法关闭或移动的情况
 
 - **0.4.5-beta.1**：工具更新事务化（暂存校验 / 原子切换 / 保留上一版可回滚 / 失败回退内置）、设置显示生效工具版本与来源；独立更新小窗（下载不弹窗，主程序退出后显示安装与收尾窗口，收尾默认勾选「启动 追番助手」，点【完成】才决定是否启动）；桌面壳拆分（main.js 启动器 + app-main / appearance / app-update / tools / tool-installer / update-helper 模块；renderer 抽出 Agent 渲染模块）；搜索分页修复（搜索栏「每次显示」不再当硬上限，蜜柑首屏一次提取 1000 条、其他源 100 条，结果多时显示「显示更多 / 显示全部」）；插件端同步搜索修复（版本 0.4.5-beta.1，仅搜索相关）
 
@@ -69,3 +73,7 @@ npm run dist
 - 代码签名（当前未签名，SmartScreen 可能会提示）
 
 - 自动更新：构建时还会生成 `latest.yml` 与 `.blockmap`；发布 GitHub Release 时要把安装包、`latest.yml`、`.blockmap` 一起上传。`latest.yml` 里的文件名是 `dsh-mikan-desktop-setup-<version>.exe`（与上面的产物一致）；只有 NSIS 安装版支持自动更新，免装 zip 需手动换新包。
+
+## 许可
+
+桌面端自有代码采用 **MIT + NO CLAUDE License (MITNC-1.0)**（source-available，非 OSI 开源），全文见仓库根目录 [`LICENSE`](../LICENSE)；此前已发布版本仍为 MIT（历史文本见 [`docs/licenses/MIT-historical.txt`](../docs/licenses/MIT-historical.txt)）。打包时会把根 `LICENSE` / `NOTICE` 复制到产物和 `resources/licenses/` 下。内置的 FFmpeg、MKVToolNix、aria2、7-Zip 等第三方组件保持各自原有许可，详见 [`resources/licenses/THIRD-PARTY-NOTICES.md`](resources/licenses/THIRD-PARTY-NOTICES.md)。许可基于官方 [the-shop/mitnc](https://github.com/the-shop/mitnc) 的 `MITNC-1.0` 原文，仅替换版权行。

@@ -10,6 +10,7 @@ import { BrowserWindow, ipcMain, screen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MIKAN_TOOL_LABELS } from '../lib/tool-risk.js';
+import { NOOP_LOG } from './diag-log.js';
 import {
   FLOAT_ICON_SIZE as ICON_SIZE,
   FLOAT_PANEL_PAD as PAD,
@@ -24,7 +25,8 @@ const MAX_MESSAGES = 60;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, getAria2, service, openMain, showWindowMenu = null, onEnabledChange = null, openAgentSettings = null }) {
+export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, getAria2, service, openMain, showWindowMenu = null, onEnabledChange = null, openAgentSettings = null, log = null }) {
+  const flog = log || NOOP_LOG;
   const posFile = path.join(baseDir, 'float-pos.json');
   const msgFile = path.join(baseDir, 'float-messages.json');
   const prefFile = path.join(baseDir, 'float-prefs.json');
@@ -172,8 +174,13 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
     if (opts.pin) state.pinned = true;
     if (state.hideTimer) { clearTimeout(state.hideTimer); state.hideTimer = null; }
     if (!state.panelReady) { state.pendingShow = true; return; }
+    reassertIcon();
     positionPanel();
-    if (!state.panelWin.isVisible()) state.panelWin.showInactive();
+    try { state.panelWin.setAlwaysOnTop(true, 'floating'); } catch { /* ignore */ }
+    if (!state.panelWin.isVisible()) {
+      state.panelWin.showInactive();
+      flog.info('panel shown', { tab: state.tab, pinned: state.pinned });
+    }
     sendToPanel('float:show-panel', { tab: state.tab, pinned: state.pinned });
   }
 
@@ -181,15 +188,73 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
     if (state.hideTimer) { clearTimeout(state.hideTimer); state.hideTimer = null; }
     if (opts.markRead !== false && state.tab === 'messages') markAllRead();
     state.hoverPanel = false;
-    if (state.panelWin && !state.panelWin.isDestroyed() && state.panelWin.isVisible()) state.panelWin.hide();
+    if (state.panelWin && !state.panelWin.isDestroyed() && state.panelWin.isVisible()) {
+      state.panelWin.hide();
+      flog.info('panel hidden', { tab: state.tab, pinned: state.pinned });
+    }
+  }
+
+  /** 把悬浮图标重新拉回前台置顶（打开主窗口/其他应用后，Windows 可能把临时置顶窗口压到后面或隐藏）。 */
+  function reassertIcon() {
+    if (!state.enabled || smoke) return;
+    const win = state.iconWin;
+    if (!win || win.isDestroyed()) return;
+    try {
+      win.setAlwaysOnTop(true, 'floating');
+      win.setBounds({ x: state.pos.x, y: state.pos.y, width: ICON_SIZE, height: ICON_SIZE });
+      if (!win.isVisible()) {
+        win.showInactive();
+        flog.info('icon re-shown');
+      }
+      win.moveTop?.();
+    } catch { /* ignore */ }
+    try {
+      if (state.panelWin && !state.panelWin.isDestroyed() && state.panelWin.isVisible()) state.panelWin.setAlwaysOnTop(true, 'floating');
+    } catch { /* ignore */ }
+  }
+
+  /** 主窗口被激活/打开时：保证图标还在最上层；未固定的气泡自动收起，固定气泡保留（可用气泡自带关闭按钮收起）。 */
+  function onMainWindowShown() {
+    reassertIcon();
+    if (state.pinned) return;
+    state.hoverIcon = false;
+    state.hoverPanel = false;
+    if (state.panelWin && !state.panelWin.isDestroyed() && state.panelWin.isVisible()) hidePanel();
+  }
+
+  /** 气泡自己的关闭按钮/兜底：即使图标被其他窗口遮住，也能解除固定并收起对话框。 */
+  function closePanel() {
+    state.pinned = false;
+    state.hoverIcon = false;
+    state.hoverPanel = false;
+    state.drag = null;
+    hidePanel();
+    flog.info('panel closed by user');
+    reassertIcon();
+  }
+
+  /** 兜底：鼠标已不在图标/气泡上时（切到其他应用可能丢失 mouseleave），2 秒轮询内自动收起未固定气泡。 */
+  function hidePanelIfCursorLeft() {
+    if (!state.enabled || state.pinned || smoke) return;
+    if (!state.panelWin || state.panelWin.isDestroyed() || !state.panelWin.isVisible()) return;
+    const c = cursorPoint();
+    if (!c) return;
+    const over = (win) => {
+      if (!win || win.isDestroyed()) return false;
+      const b = win.getBounds();
+      return c.x >= b.x && c.x < b.x + b.width && c.y >= b.y && c.y < b.y + b.height;
+    };
+    if (!over(state.panelWin) && !over(state.iconWin)) {
+      state.hoverPanel = false;
+      state.hoverIcon = false;
+      hidePanel();
+      flog.info('panel auto-hidden (cursor left)');
+    }
   }
 
   function showIcon() {
     if (!state.enabled || smoke) return;
-    if (state.iconWin && !state.iconWin.isDestroyed()) {
-      try { state.iconWin.setBounds({ x: state.pos.x, y: state.pos.y, width: ICON_SIZE, height: ICON_SIZE }); } catch { /* ignore */ }
-      state.iconWin.showInactive();
-    }
+    reassertIcon();
   }
 
   /** 设置页 / 右键「隐藏悬浮窗」：隐藏图标与对话框，并记住状态。 */
@@ -197,6 +262,7 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
     const on = Boolean(enabled);
     if (state.enabled === on) { persistPrefs(); return; }
     state.enabled = on;
+    flog.info('enabled', { enabled: on });
     persistPrefs();
     if (!on) {
       state.pinned = false; state.hoverIcon = false; state.hoverPanel = false; state.drag = null;
@@ -259,6 +325,7 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
   }
 
   function addMessage({ type = 'info', title = '', body = '', meta = null }) {
+    flog.info('message', { type, title: String(title || '').slice(0, 120), body: String(body || '').slice(0, 240) });
     const m = {
       id: 'm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
       type, title, body, at: new Date().toISOString(), read: false,
@@ -277,6 +344,7 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
     if (!Array.isArray(updates) || updates.length === 0) return;
     const sig = updates.map((u) => `${u.id || u.title}|${u.count || ''}|${(u.episodes || []).map((e) => e.episode).join(',')}`).join(';');
     if (sig === state.lastUpdateSig) return;
+    flog.info('updates received', { count: updates.length });
     state.lastUpdateSig = sig;
     const brief = updates.slice(0, 3).map((u) => `${u.title}（新 ${u.count} 集）`).join('、') + (updates.length > 3 ? ' 等' : '');
     addMessage({ type: 'updates', title: '订阅更新', body: `有 ${updates.length} 条订阅更新：${brief}` });
@@ -297,6 +365,8 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
   async function pollTasks() {
     if (state.pollBusy) return;
     state.pollBusy = true;
+    reassertIcon();
+    hidePanelIfCursorLeft();
     try {
       const mgr = getAria2 ? getAria2() : null;
       if (!mgr || !mgr.engineInfo || !mgr.engineInfo().running) { state.lastStatuses.clear(); return; }
@@ -306,14 +376,15 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
       const seen = new Set();
       for (const t of tasks) {
         seen.add(t.gid);
+        const effective = t.seeding ? 'seeding' : t.rawStatus;
         const prev = state.lastStatuses.get(t.gid);
-        if (prev && prev !== 'complete' && t.rawStatus === 'complete') {
+        if (prev && prev !== 'complete' && prev !== 'seeding' && (t.rawStatus === 'complete' || t.seeding) && t.name !== '获取元数据中…') {
           addMessage({ type: 'download', title: '下载完成', body: t.name || '下载任务已完成', meta: { gid: t.gid, dir: t.dir || '' } });
         }
-        state.lastStatuses.set(t.gid, t.rawStatus);
+        state.lastStatuses.set(t.gid, effective);
       }
       for (const gid of [...state.lastStatuses.keys()]) if (!seen.has(gid)) state.lastStatuses.delete(gid);
-    } catch { /* ignore */ } finally { state.pollBusy = false; }
+    } catch (err) { flog.warn('task polling failed', { message: err && err.message ? err.message : String(err) }); } finally { state.pollBusy = false; }
   }
 
   function registerIpc() {
@@ -333,9 +404,11 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
     ipcMain.on('float:togglePin', () => {
       if (!state.enabled) return;
       state.pinned = !state.pinned;
+      flog.info('pin toggled', { pinned: state.pinned });
       if (state.pinned) showPanel();
       else if (!state.hoverIcon && !state.hoverPanel) { if (state.hideTimer) clearTimeout(state.hideTimer); state.hideTimer = setTimeout(hidePanel, 60); }
     });
+    ipcMain.on('float:closePanel', () => { closePanel(); });
     ipcMain.on('float:openMain', (_e, payload = {}) => {
       state.pinned = false;
       hidePanel();
@@ -453,8 +526,11 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
     }
     // 不给窗口加焦点抢占：hover 用 showInactive
     state.panelWin.on('blur', () => {
-      // 固定状态下保持显示；非固定且鼠标已不在面板/图标上时隐藏
-      if (!state.pinned && !state.hoverIcon && !state.hoverPanel) scheduleHide();
+      // 固定状态下保持显示；非固定失焦时清掉可能残留的 hover 状态并收起（避免切到主窗口/其他应用后悬空）
+      if (state.pinned) return;
+      state.hoverPanel = false;
+      state.hoverIcon = false;
+      scheduleHide();
     });
   }
 
@@ -465,6 +541,7 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
   }
 
   function destroy() {
+    flog.info('destroy');
     if (state.pollTimer) clearInterval(state.pollTimer);
     if (state.hideTimer) clearTimeout(state.hideTimer);
     if (state.posSaveTimer) clearTimeout(state.posSaveTimer);
@@ -483,7 +560,7 @@ export function createFloat({ baseDir, rendererDir, preloadPath, smoke = false, 
   startPolling();
 
   return {
-    addMessage, addUpdates, addAppUpdate, markAllRead, showPanel, hidePanel,
+    addMessage, addUpdates, addAppUpdate, markAllRead, showPanel, hidePanel, closePanel, reassertIcon, onMainWindowShown,
     setEnabled, isEnabled: () => state.enabled,
     send: sendToPanel, sendToIcon,
     debugState: () => ({ enabled: state.enabled, pinned: state.pinned, tab: state.tab, side: state.side, tail: state.tail, panelVisible: Boolean(state.panelWin && state.panelWin.isVisible()), iconVisible: Boolean(state.iconWin && state.iconWin.isVisible()), iconReady: state.iconReady, panelReady: state.panelReady, unread: unreadCount(), messages: state.messages.length, pos: state.pos, dragging: Boolean(state.drag) }),

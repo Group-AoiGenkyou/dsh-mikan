@@ -1,5 +1,14 @@
 # 更新日志
 
+## 未发布（许可变更）
+
+### 许可
+
+- 项目自有代码（插件端、桌面端与共享核心）改用 **MIT + NO CLAUDE License (MITNC-1.0)**，SPDX：`LicenseRef-MITNC-1.0`，全文见仓库根目录 `LICENSE`（基于官方 the-shop/mitnc 的 MITNC-1.0 原文，仅替换版权行）
+- MITNC-1.0 是 source-available 许可，**不是 OSI 批准的开源许可证**：非 Excluded Party 仍保留 MIT 式使用、复制、修改、分发、再许可与销售等权利（商业使用不被禁止）；Anthropic, PBC 及其关联方、代表其行事的个人，以及相关的爬虫、抓取器、训练/评测管线、模型、产品和服务属于 Excluded Party，不获授任何权利，文本与数据挖掘权保留
+- 此前已发布的版本（包括 `0.4.4`、`0.4.5-beta.1` 等）仍按 MIT 发布；旧 MIT 全文保存在 `docs/licenses/MIT-historical.txt`，本次变更不追溯撤销旧版本授权
+- 随包分发的第三方组件与二进制（FFmpeg、MKVToolNix、aria2、7-Zip 等）保持各自原有许可，不被重新许可；详见 `desktop/resources/licenses/THIRD-PARTY-NOTICES.md`
+
 ## 0.4.5-beta.1
 
 ### 修复
@@ -528,4 +537,4 @@ bgm.tv 官方 API 在大陆同样需要代理，但社区镜像通常可以直�
 
 ## License
 
-MIT
+当前仓库源码采用 **MIT + NO CLAUDE License (MITNC-1.0)**（SPDX：`LicenseRef-MITNC-1.0`，source-available，非 OSI 开源），全文见仓库根目录 `LICENSE`。此前已发布的版本仍为 MIT，历史文本见 `docs/licenses/MIT-historical.txt`；第三方组件保留各自许可，详见 `desktop/resources/licenses/THIRD-PARTY-NOTICES.md`。

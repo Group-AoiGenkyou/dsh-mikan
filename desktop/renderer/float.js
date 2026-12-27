@@ -1,7 +1,17 @@
 (function () {
   const api = window.dshMikan;
-  const $ = (id) => document.getElementById(id);
-  if (!api) return;
+    const $ = (id) => document.getElementById(id);
+    if (!api) return;
+    (function setupDiagErrors() {
+      const report = (level, msg, data) => { try { api.diagLog?.(level, 'float-ui', msg, data); } catch { /* ignore */ } };
+      window.addEventListener('error', (ev) => {
+        report('ERROR', 'window.error', { message: ev.message || '', source: String(ev.filename || '').slice(-140), line: ev.lineno || 0, col: ev.colno || 0, stack: ev.error && ev.error.stack ? String(ev.error.stack).slice(0, 2000) : '' });
+      });
+      window.addEventListener('unhandledrejection', (ev) => {
+        const r = ev.reason;
+        report('ERROR', 'unhandledrejection', { message: r && r.message ? r.message : String(r), stack: r && r.stack ? String(r.stack).slice(0, 2000) : '' });
+      });
+    })();
 
   const TITLES = { download: '内置下载进度', messages: '消息', chat: 'Agent 对话' };
   const TYPE_LABELS = { download: '下载完成', updates: '订阅更新', 'app-update': '应用更新', info: '提示' };
@@ -13,7 +23,7 @@
   };
   const state = {
     tab: 'messages', messages: [], conv: null, live: null, streaming: false, runId: '',
-    pending: new Map(), chatLoading: false, chatRenderQueued: false, dlBusy: false,
+      pending: new Map(), chatLoading: false, chatRenderQueued: false, dlBusy: false, dlLastGood: null,
     aiSettings: null, aiConfigured: null,
   };
 
@@ -217,12 +227,16 @@
     const root = $('dlRoot');
     if (!root) return;
     root.textContent = '';
-    if (!r || !r.ok) { root.appendChild(hint((r && r.reason) || '内置下载任务获取失败')); return; }
-    if (!r.builtin) {
+    const stale = Boolean(r && !r.ok && state.dlLastGood && state.dlLastGood.builtin && Array.isArray(state.dlLastGood.tasks));
+    const data = stale ? state.dlLastGood : r;
+    if (!data || !data.ok) { root.appendChild(hint((data && data.reason) || '内置下载任务获取失败')); return; }
+    if (!data.builtin) {
+      state.dlLastGood = null;
       root.appendChild(hint('当前下载器不是内置 aria2c。\n到主窗口「设置 → 下载器」切换为「内置（aria2c）」并保存后，这里会显示下载进度。'));
       return;
     }
-    const tasks = r.tasks || [];
+    if (!stale) state.dlLastGood = data;
+    const tasks = data.tasks || [];
     if (!tasks.length) { root.appendChild(hint('暂无内置下载任务。')); return; }
     for (const t of tasks) {
       const item = el('div', 'fdl-item');
@@ -238,8 +252,10 @@
       bar.appendChild(fill);
       item.appendChild(bar);
       const meta = [];
-      if (t.rawStatus === 'complete') meta.push('已完成（不自动做种）');
+      if (t.seeding) meta.push('做种中 · 上传 ' + fmtSpeed(t.uploadSpeed) + ' · ' + fmtBytes(t.completedLength) + ' / ' + fmtBytes(t.totalLength));
+      else if (t.rawStatus === 'complete') meta.push(t.isBt ? '已完成 · 可在主窗口点「开始做种」' : '已完成');
       else if (t.rawStatus === 'error') meta.push(t.errorMessage || ('aria2 下载出错' + (t.errorCode ? '（错误码 ' + t.errorCode + '）' : '')));
+      else if (t.pausedSeeding) meta.push('做种已暂停 · 可在主窗口点「开始做种」');
       else if (t.rawStatus === 'paused') meta.push(`已暂停 · ${fmtBytes(t.completedLength)} / ${fmtBytes(t.totalLength)}`);
       else if (t.rawStatus === 'waiting') meta.push('排队等待');
       else if (t.rawStatus === 'meta') meta.push('正在获取种子信息…' + (Number(t.downloadSpeed) > 0 ? ' · ' + fmtSpeed(t.downloadSpeed) : ''));
@@ -252,6 +268,7 @@
       item.appendChild(el('div', 'fdl-meta', meta.join(' · ')));
       root.appendChild(item);
     }
+    if (stale) root.appendChild(hint('aria2c 暂时没有回应，正在自动重试…（上方为上次成功状态）'));
   }
 
   async function refreshDownloads() {
@@ -518,4 +535,43 @@
   }
   switchTabUI('messages', false);
   updateChatButtons();
+
+  // 0.4.5-beta.2：气泡自带关闭/拖动兜底，图标被其他窗口遮住时也能收起、挪动对话框
+  $('floatCloseBtn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try { api.floatClosePanel?.(); } catch { /* ignore */ }
+  });
+  (function initPanelDrag() {
+    const head = document.querySelector('.bubble-head');
+    if (!head) return;
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      try { api.floatDragEnd?.(); } catch { /* ignore */ }
+    };
+    head.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('button,input,textarea,select,a')) return;
+      dragging = true;
+      moved = false;
+      startX = e.screenX;
+      startY = e.screenY;
+      try { head.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      try { api.floatDragStart?.(); } catch { /* ignore */ }
+      e.preventDefault();
+    });
+    head.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      if (Math.abs(e.screenX - startX) + Math.abs(e.screenY - startY) > 4) moved = true;
+      if (moved) { try { api.floatDragMove?.(); } catch { /* ignore */ } }
+    });
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
+  })();
 })();

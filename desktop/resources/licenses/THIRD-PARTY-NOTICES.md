@@ -40,6 +40,6 @@
 
 ## 应用本体
 
-dsh-mikan 及追番助手的代码以 MIT 许可发布（见仓库根目录 `LICENSE`）。
+dsh-mikan 及追番助手自有代码自本次许可变更起采用 **MIT + NO CLAUDE License (MITNC-1.0)**（SPDX：`LicenseRef-MITNC-1.0`），全文见仓库根目录 `LICENSE`；它是 source-available 许可，不是 OSI 批准的开源许可证。非 Excluded Party 仍保留接近 MIT 的广泛权利（包括商业使用）；Anthropic, PBC 及其关联方等 Excluded Party 不获授任何权利。许可变更前已发布的版本仍为 MIT（旧 MIT 文本见 `docs/licenses/MIT-historical.txt`）。本文件列出的第三方组件、二进制及其许可均保持不变，不被上述变更重新许可。
 
 如需上述 GPL 组件的源码，可通过上面的地址获取。

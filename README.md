@@ -164,4 +164,11 @@ BitComet 的用户名密码会从 `%APPDATA%\BitComet\BitComet.xml` 自动读取
 见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## License
-MIT
+
+当前仓库源码采用 **MIT + NO CLAUDE License (MITNC-1.0)**，SPDX：`LicenseRef-MITNC-1.0`，全文见 [LICENSE](LICENSE)。
+
+这是一个 source-available 许可，**不是 OSI 批准的开源许可证**：对未被排除的任何人/组织保留 MIT 式的使用、复制、修改、合并、发布、分发、再许可与销售等权利（商业使用不被禁止）；**Anthropic, PBC 及其关联方、代表其行事的个人，以及相关的爬虫、抓取器、训练/评测管线、模型、产品和服务**属于 Excluded Party，不获授任何权利，所有文本与数据挖掘权保留。完整定义与条款以 [LICENSE](LICENSE) 为准。
+
+- 自本次许可变更起的新版本适用 MITNC-1.0；此前已发布的版本（包括 `0.4.4`、`0.4.5-beta.1` 等）仍按 MIT 发布，旧 MIT 全文保存在 [docs/licenses/MIT-historical.txt](docs/licenses/MIT-historical.txt)
+- 随包分发的第三方组件（FFmpeg、MKVToolNix、aria2、7-Zip 等）保留各自许可证，详见 [desktop/resources/licenses/THIRD-PARTY-NOTICES.md](desktop/resources/licenses/THIRD-PARTY-NOTICES.md)
+- 许可文本来自官方 [the-shop/mitnc](https://github.com/the-shop/mitnc) 的 `MITNC-1.0`（v1.0 标签/冻结版本），仅将版权行替换为本项目贡献者

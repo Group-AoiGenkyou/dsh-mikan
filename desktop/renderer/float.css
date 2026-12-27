@@ -49,7 +49,28 @@ body[data-side="bottom"] .bubble-tail { bottom: 4px; left: calc(12px + var(--tai
   gap: 7px;
   padding: 10px 14px 5px;
   flex: 0 0 auto;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
+.bubble-head-spacer { flex: 1 1 auto; }
+.bubble-close {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid #141414;
+  border-radius: 50%;
+  background: #fffdf4;
+  color: #141414;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 20px;
+  padding: 0;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.bubble-close:hover { background: #ffbe5c; }
 .bubble-badge {
   background: #ffbe5c;
   border: 1.5px solid #141414;

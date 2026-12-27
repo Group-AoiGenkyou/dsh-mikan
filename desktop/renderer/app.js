@@ -6,6 +6,17 @@ import {
 } from './search-paging.js';
 
 const api = window.dshMikan;
+// 诊断日志：Renderer 未捕获异常/未处理 Promise 也写入统一 app.log
+(function setupDiagErrors() {
+  const report = (level, msg, data) => { try { api?.diagLog?.(level, 'main-ui', msg, data); } catch { /* ignore */ } };
+  window.addEventListener('error', (ev) => {
+    report('ERROR', 'window.error', { message: ev.message || '', source: String(ev.filename || '').slice(-140), line: ev.lineno || 0, col: ev.colno || 0, stack: ev.error && ev.error.stack ? String(ev.error.stack).slice(0, 2000) : '' });
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    const r = ev.reason;
+    report('ERROR', 'unhandledrejection', { message: r && r.message ? r.message : String(r), stack: r && r.stack ? String(r.stack).slice(0, 2000) : '' });
+  });
+})();
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
@@ -121,7 +132,7 @@ function switchTab(tab) {
   // 切回这些页面时刷新数据（Agent / 其他入口改过订阅、点单、更新后能看到最新状态）
   if (tab === 'order') { refreshOrder(); refreshDownloadTasks(); switchOrderSub(orderSubTab, { noRefresh: true }); }
   if (tab === 'follow') { refreshUpdates(); refreshSubs(); }
-  if (tab === 'settings') { refreshFloatEnabled(); refreshUpdatePrefs(); refreshUpdateCacheInfo(); }
+      if (tab === 'settings') { refreshFloatEnabled(); refreshUpdatePrefs(); refreshUpdateCacheInfo(); refreshDownloadLogInfo(); }
 }
 document.querySelectorAll('#tabs .tab').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 if (api.onSwitchTab) {
@@ -2130,6 +2141,7 @@ function fmtSpeed(n) {
 }
 
 function dlBadgeCls(t) {
+  if (t.seeding) return 'active';
   if (t.rawStatus === 'complete') return 'ok';
   if (t.rawStatus === 'error') return t.errorCode === '13' ? 'warn' : 'bad';
   if (t.rawStatus === 'paused') return 'warn';
@@ -2148,7 +2160,7 @@ function renderDownloadTaskRow(t) {
   const bar = el('div', 'dl-bar');
   const fill = el('div', 'dl-bar-fill');
   fill.style.width = Math.max(0, Math.min(100, Number(t.progress) || 0)) + '%';
-  if (t.rawStatus === 'complete') fill.classList.add('complete');
+  if (t.rawStatus === 'complete' || t.seeding) fill.classList.add('complete');
   if (t.rawStatus === 'error') fill.classList.add(t.errorCode === '13' ? 'warn' : 'error');
   bar.appendChild(fill);
   row.appendChild(bar);
@@ -2156,11 +2168,14 @@ function renderDownloadTaskRow(t) {
   const meta = [];
   if (Number(t.totalLength) > 0) meta.push(`${fmtBytes(t.completedLength)} / ${fmtBytes(t.totalLength)}（${t.progress}%）`);
   else if (Number(t.completedLength) > 0) meta.push(`已下载 ${fmtBytes(t.completedLength)}`);
-  if (t.rawStatus === 'active') {
+  if (t.seeding) {
+    meta.push('做种中 · 上传 ' + fmtSpeed(t.uploadSpeed));
+    if (Number(t.connections) > 0) meta.push('连接 ' + t.connections);
+  } else if (t.rawStatus === 'active') {
     meta.push(fmtSpeed(t.downloadSpeed));
     meta.push(`连接 ${t.connections || 0} · 做种 ${t.numSeeders || 0}`);
   } else if (t.rawStatus === 'complete') {
-    meta.push('已完成（不自动做种）');
+    meta.push(t.isBt ? '已完成 · 可点「开始做种」继续上传' : '已完成');
   } else if (t.rawStatus === 'error') {
     meta.push(t.errorMessage || ('aria2 下载出错' + (t.errorCode ? '（错误码 ' + t.errorCode + '）' : '')));
   } else if (t.rawStatus === 'paused') {
@@ -2189,8 +2204,10 @@ function renderDownloadTaskRow(t) {
     });
     return b;
   };
-  if (t.rawStatus === 'active' || t.rawStatus === 'waiting') acts.appendChild(mkBtn('暂停', '', () => api.downloaderPause(t.gid)));
-  if (t.rawStatus === 'paused') acts.appendChild(mkBtn('继续', '', () => api.downloaderResume(t.gid)));
+  if (t.seeding) acts.appendChild(mkBtn('暂停做种', '', () => api.downloaderSeedSet(t.gid, false)));
+  else if (t.pausedSeeding || (t.rawStatus === 'complete' && t.isBt)) acts.appendChild(mkBtn('开始做种', '', () => api.downloaderSeedSet(t.gid, true)));
+  else if (t.rawStatus === 'active' || t.rawStatus === 'waiting') acts.appendChild(mkBtn('暂停', '', () => api.downloaderPause(t.gid)));
+  else if (t.rawStatus === 'paused') acts.appendChild(mkBtn('继续', '', () => api.downloaderResume(t.gid)));
   acts.appendChild(mkBtn('打开目录', '', () => api.downloaderOpenFolder(t.gid)));
   acts.appendChild(mkBtn('移除', 'ghost', () => api.downloaderRemove(t.gid)));
   row.appendChild(acts);
@@ -2260,20 +2277,70 @@ function switchOrderSub(sub, opts = {}) {
   else refreshOrder();
 }
 let dlTasksBusy = false;
+let dlLastGood = null;
+let dlFailStreak = 0;
+async function refreshDownloadLogInfo() {
+  const node = $('settingsLogPath');
+  if (!node) return;
+  try {
+    const r = await api.downloaderLogInfo?.();
+    if (r && r.ok) {
+      node.textContent = '诊断日志：' + r.path + (r.exists ? `（${fmtBytes(r.bytes)}）` : '（还没有生成）');
+    } else {
+      node.textContent = '诊断日志：暂不可用' + (r && r.reason ? '（' + r.reason + '）' : '');
+    }
+  } catch (err) {
+    node.textContent = '诊断日志：读取失败' + (err && err.message ? '（' + err.message + '）' : '');
+  }
+}
+function renderDownloadTasksFailure(reason) {
+  const msg = reason || '获取下载任务失败';
+  // 单次 RPC 超时不等于引擎挂了：保留上次任务列表，提示正在重试；后续轮询成功会自动恢复
+  if (dlLastGood && dlLastGood.builtin && Array.isArray(dlLastGood.tasks)) {
+    renderDownloadTasks(dlLastGood);
+    const chip = $('dlEngineChip');
+    if (chip) {
+      chip.textContent = dlFailStreak >= 3 ? 'aria2c 无响应，正在重试…' : (dlFailStreak >= 2 ? 'aria2c 响应慢，正在重试…' : 'aria2c 状态同步中…');
+      chip.className = dlFailStreak >= 3 ? 'chip bad' : 'chip';
+      chip.title = msg;
+    }
+    const lead = dlFailStreak >= 2 ? '下载状态同步失败' : '下载状态同步超时';
+    setMsg('dlTaskMsg', `${lead}：${msg}（任务可能仍在后台下载，正在自动重试；也可点「刷新」）`, true);
+    return;
+  }
+  renderDownloadTasks({ ok: false, builtin: true, reason: msg });
+}
 async function refreshDownloadTasks() {
   if (dlTasksBusy) return;
   dlTasksBusy = true;
   try {
     const r = await api.downloaderTasks();
-    renderDownloadTasks(r);
+    if (r && r.ok) {
+      dlFailStreak = 0;
+      dlLastGood = r.builtin ? r : null;
+      renderDownloadTasks(r);
+    } else {
+      dlFailStreak += 1;
+      renderDownloadTasksFailure((r && r.reason) || '获取下载任务失败');
+    }
   } catch (err) {
-    renderDownloadTasks({ ok: false, builtin: true, reason: err && err.message ? err.message : String(err) });
+    dlFailStreak += 1;
+    renderDownloadTasksFailure(err && err.message ? err.message : String(err));
   } finally {
     dlTasksBusy = false;
   }
 }
 
 $('dlTaskRefreshBtn').addEventListener('click', () => refreshDownloadTasks());
+$('settingsOpenLogBtn')?.addEventListener('click', async () => {
+  try {
+    const r = await api.downloaderOpenLogFolder?.();
+    if (r && r.ok === false) setMsg('cfgMsg', r.reason || '打开日志文件夹失败', true);
+    else await refreshDownloadLogInfo();
+  } catch (err) {
+    setMsg('cfgMsg', '打开日志文件夹失败：' + (err && err.message ? err.message : err), true);
+  }
+});
 setInterval(() => {
   if (document.hidden) return;
   const pane = $('tab-order');
@@ -2868,8 +2935,41 @@ $('cfgDownloaderTestBtn').addEventListener('click', async () => {
       const i = r.info || {};
       setMsg('cfgDownloaderMsg', i.ok ? `可用：${i.type || ''} ${i.version || ''}` : `不可用：${i.reason || ''}`, !i.ok);
     } else setMsg('cfgDownloaderMsg', (r && r.reason) || '检测失败', true);
-  } catch (err) { setMsg('cfgDownloaderMsg', err && err.message ? err.message : String(err), true); }
+} catch (err) { setMsg('cfgDownloaderMsg', err && err.message ? err.message : String(err), true); }
 });
+async function refreshAutoSeedSetting() {
+  const node = $('cfgAria2AutoSeed');
+  if (!node) return;
+  try {
+    const r = await api.downloaderAutoSeedGet?.();
+    if (r && r.ok) node.checked = Boolean(r.autoSeed);
+  } catch { /* ignore */ }
+}
+$('cfgAria2AutoSeed')?.addEventListener('change', async (ev) => {
+  const node = ev.currentTarget;
+  const msg = $('cfgAria2AutoSeedMsg');
+  const want = node.checked;
+  node.disabled = true;
+  if (msg) msg.textContent = '保存中…';
+  try {
+    const r = await api.downloaderAutoSeedSet?.(want);
+    if (r && r.ok) {
+      node.checked = Boolean(r.autoSeed);
+      if (msg) msg.textContent = r.autoSeed
+        ? '已开启：之后新加入的 BT 任务完成后自动做种'
+        : ('已关闭：之后新加入的任务不再自动做种' + (r.pausedSeeding ? `（已暂停 ${r.pausedSeeding} 个做种任务）` : ''));
+    } else {
+      node.checked = !want;
+      if (msg) msg.textContent = '保存失败：' + ((r && r.reason) || '未知原因');
+    }
+  } catch (err) {
+    node.checked = !want;
+    if (msg) msg.textContent = '保存失败：' + (err && err.message ? err.message : err);
+  } finally {
+    node.disabled = false;
+  }
+});
+refreshAutoSeedSetting();
 
 /* ---- 悬浮窗开关（独立于配置保存，即时生效并持久化） ---- */
 

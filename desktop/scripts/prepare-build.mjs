@@ -41,12 +41,15 @@ const zaSrc = path.join(DESKTOP, 'node_modules', '7zip-bin', 'win', 'x64', '7za.
 if (!fs.existsSync(zaSrc)) throw new Error('缺少 7za.exe（请先在 desktop 目录 npm install）：' + zaSrc);
 fs.copyFileSync(zaSrc, path.join(STAGE, 'desktop', 'resources', 'bin', '7za.exe'));
 copy(path.join(DESKTOP, 'resources', 'licenses'), path.join(STAGE, 'desktop', 'resources', 'licenses'));
+fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(STAGE, 'desktop', 'resources', 'licenses', 'dsh-mikan-LICENSE.txt'));
+fs.copyFileSync(path.join(ROOT, 'NOTICE'), path.join(STAGE, 'desktop', 'resources', 'licenses', 'dsh-mikan-NOTICE.txt'));
 copy(path.join(DESKTOP, 'build', 'icon.ico'), path.join(STAGE, 'build', 'icon.ico'));
 copy(path.join(ROOT, 'core'), path.join(STAGE, 'core'));
 copy(path.join(ROOT, 'tools'), path.join(STAGE, 'tools'));
 copy(path.join(ROOT, 'lib'), path.join(STAGE, 'lib'));
 copy(path.join(ROOT, 'assets'), path.join(STAGE, 'assets'));
 copy(path.join(ROOT, 'LICENSE'), path.join(STAGE, 'LICENSE'));
+copy(path.join(ROOT, 'NOTICE'), path.join(STAGE, 'NOTICE'));
 
 const pkg = JSON.parse(fs.readFileSync(path.join(DESKTOP, 'package.json'), 'utf8'));
 const appPkg = {
@@ -55,7 +58,7 @@ const appPkg = {
   private: true,
   description: pkg.description,
   author: '琉璃羽Ryuribana',
-  license: 'MIT',
+  license: 'SEE LICENSE IN LICENSE',
   main: 'desktop/main.js',
   type: 'module',
   dependencies: pkg.dependencies || {},
@@ -75,6 +78,7 @@ const appPkg = {
       'assets/**/*',
       'build/**/*',
       'LICENSE',
+      'NOTICE',
     ],
     extraResources: [
       { from: 'desktop/resources/bin', to: 'bin', filter: ['**/*'] },

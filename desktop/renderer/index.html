@@ -184,7 +184,7 @@
           </div>
           <div id="dlTaskMsg" class="msg msg-line"></div>
           <div id="dlTaskList" class="dl-tasks"></div>
-          <p class="hint" id="dlTaskHint">当前使用内置 aria2c 下载器时，任务会显示在这里，并实时更新进度；可暂停 / 继续 / 移除（不会删除已下载的文件）/ 打开目录。切换到 BitComet / qBittorrent 时请到对应下载器查看任务。</p>
+          <p class="hint" id="dlTaskHint">当前使用内置 aria2c 下载器时，任务会显示在这里，并实时更新进度；可暂停 / 继续 / 移除（不会删除已下载的文件）/ 打开目录。已完成的 BT 任务可点「开始做种」继续上传；做种中可点「暂停做种」停止上传并保留文件。切换到 BitComet / qBittorrent 时请到对应下载器查看任务。</p>
         </section>
       </div>
     </div>
@@ -367,6 +367,13 @@
           <span id="cfgDownloaderMsg" class="msg"></span>
         </div>
         <p class="hint">内置 aria2c 随安装包附带，无需额外安装或配置；下载任务与进度在「点单下载」页查看。BitComet / qBittorrent 需要自行运行并开启 WebUI。</p>
+        <div class="row" style="margin-top:10px">
+          <label class="lbl" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer" title="仅对内置 aria2c 的 BT / 磁力任务有效">
+            <input id="cfgAria2AutoSeed" type="checkbox" /> 自动做种（下载完成后继续上传，不限制分享率）
+          </label>
+          <span id="cfgAria2AutoSeedMsg" class="msg inline-msg"></span>
+        </div>
+        <p class="hint">自动做种仅对内置 aria2c 的 BitTorrent / 磁力任务有效，HTTP 直链不会做种；开启后新加入的 BT 任务完成会继续上传，直到手动暂停/移除或退出程序；做种任务不占用新的下载并发名额。关闭后立即暂停正在做种的任务，之后新加入的任务不再自动做种。已经完成的任务不会自动回溯，但可在下载页点「开始做种」；做种任务暂停后可用「开始做种」继续。</p>
         <div class="grid2">
           <label class="field"><span class="lbl">下载目录（savePath）</span><input id="cfgSavePath" class="input"></label>
           <label class="field"><span class="lbl">检查间隔（分钟）</span><input id="cfgCheckInterval" class="input" type="number" min="5"></label>
@@ -482,6 +489,10 @@
       </section>
       <div class="row" style="padding:4px 4px 8px">
         <span id="cfgMsg" class="msg inline-msg"></span>
+      </div>
+      <div class="row" id="settingsLogRow" style="padding:0 4px 10px">
+        <button id="settingsOpenLogBtn" class="btn ghost small" type="button" title="打开诊断日志所在文件夹">打开日志文件夹</button>
+        <span id="settingsLogPath" class="pair-meta" style="word-break:break-all">诊断日志：尚未读取</span>
       </div>
     </div>
     </main>

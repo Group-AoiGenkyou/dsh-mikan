@@ -8,13 +8,15 @@ import { spawn } from 'node:child_process';
 import { app } from 'electron';
 import electronUpdater from 'electron-updater';
 import { zhError } from '../lib/zh.js';
+import { NOOP_LOG } from './diag-log.js';
 
 const { autoUpdater } = electronUpdater;
 
 export function createAppUpdate({
   baseDir, version, smoke = false, getFloat, getMainWindow, sendToWindow,
-  notify, showMainWindow, quitForUpdate, quitNow,
+  notify, showMainWindow, quitForUpdate, quitNow, log = null,
 }) {
+  const alog = log || NOOP_LOG;
   const prefFile = path.join(baseDir, 'update-prefs.json');
   const cacheDir = process.env.DSH_MIKAN_UPDATER_CACHE_DIR || path.join(
     process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'), 'dsh-mikan-desktop-updater',
@@ -136,6 +138,7 @@ export function createAppUpdate({
     try { configPath = buildHelperConfig(); }
     catch (err) { return { ok: false, reason: '准备更新小窗失败：' + zhError(err) }; }
     if (!configPath) return { ok: false, reason: '找不到已下载的更新安装包，请重新检查更新后再试' };
+    try { const cfgLog = JSON.parse(fs.readFileSync(configPath, 'utf8')); alog.info('begin install', { source, installer: path.basename(String(cfgLog.installerPath || '')), targetVersion: cfgLog.targetVersion, silent: cfgLog.silent, useElevate: cfgLog.useElevate, args: cfgLog.installerArgs }); } catch { /* ignore */ }
     let child = null;
     try {
       child = spawn(process.execPath, [`--dsh-update-helper=${configPath}`], { detached: true, stdio: 'ignore', windowsHide: false });
@@ -148,10 +151,12 @@ export function createAppUpdate({
       });
     } catch (err) {
       try { child?.kill(); } catch { /* ignore */ }
+      alog.error('update helper spawn failed', { source, message: err && err.message ? err.message : String(err) });
       return { ok: false, reason: '启动更新小窗失败：' + zhError(err) };
     }
     try { child.unref(); } catch { /* ignore */ }
     installStarted = true;
+    alog.info('update helper spawned', { source, helperPid: child ? child.pid : null });
     await quitForUpdate?.();
     return { ok: true };
   }
@@ -162,24 +167,32 @@ export function createAppUpdate({
       autoUpdater.autoDownload = true;
       // 退出时的自动安装也交给我们的更新小窗，避免 electron-updater 静默拉起安装器而不显示进度
       autoUpdater.autoInstallOnAppQuit = false;
-      autoUpdater.on('checking-for-update', () => sendStatus({ state: 'checking', message: '' }));
+      autoUpdater.on('checking-for-update', () => { alog.info('checking for update'); sendStatus({ state: 'checking', message: '' }); });
       autoUpdater.on('update-available', (info) => {
+        alog.info('update available', { version: info?.version || '' });
         sendStatus({ state: 'available', version: info?.version || '', message: '' });
         if (!smoke) notify?.({ title: '追番助手', body: `发现新版本 v${info?.version || ''}，正在后台下载…` });
       });
-      autoUpdater.on('update-not-available', (info) => sendStatus({ state: 'not-available', version: info?.version || version, message: '' }));
-      autoUpdater.on('download-progress', (p) => sendStatus({ state: 'downloading', percent: Math.round(Number(p?.percent) || 0) }));
+      autoUpdater.on('update-not-available', (info) => { alog.info('update not available', { version: info?.version || version }); sendStatus({ state: 'not-available', version: info?.version || version, message: '' }); });
+      let lastLoggedPercent = -25;
+      autoUpdater.on('download-progress', (p) => {
+        const pct = Math.round(Number(p?.percent) || 0);
+        if (pct >= lastLoggedPercent + 25) { lastLoggedPercent = pct; alog.info('download progress', { percent: pct, transferred: p?.transferred, total: p?.total }); }
+        sendStatus({ state: 'downloading', percent: pct });
+      });
       autoUpdater.on('update-downloaded', (info) => {
+        alog.info('update downloaded', { version: info?.version || '' });
         downloaded = true;
         sendStatus({ state: 'downloaded', version: info?.version || '', message: '' });
         if (!smoke) notify?.({ title: '追番助手', body: `新版本 v${info?.version || ''} 已下载，退出时自动安装；也可以在「设置 → 应用更新」里点「重启并安装」。`, onClick: () => showMainWindow?.() });
       });
-      autoUpdater.on('error', (err) => sendStatus({ state: 'error', message: zhError(err) }));
+      autoUpdater.on('error', (err) => { alog.error('autoUpdater error', { message: err && err.message ? err.message : String(err) }); sendStatus({ state: 'error', message: zhError(err) }); });
     } catch { /* 自动更新不可用不影响使用 */ }
   }
 
   async function runCheck(source = 'manual', opts = {}) {
     const prerelease = Boolean(opts && opts.prerelease);
+    alog.info('check start', { source, prerelease });
     if (!app.isPackaged) return { ok: false, reason: '开发模式不检查应用更新（安装版 / 免装包才会检查）' };
     if (busy) return { ok: true, busy: true, state: status.state };
     if (prerelease && downloaded) return { ok: false, reason: '已有下载好的更新，请先重启并安装，再获取预发布版本' };
@@ -192,11 +205,14 @@ export function createAppUpdate({
       }
       const r = await autoUpdater.checkForUpdates();
       if (!r) {
+        alog.warn('check unsupported', { source, prerelease });
         sendStatus({ state: 'error', message: '当前环境不支持自动更新' });
         return { ok: false, reason: '当前环境不支持自动更新' };
       }
+      alog.info('check done', { source, prerelease, latest: r.updateInfo?.version || '', current: app.getVersion(), state: status.state });
       return { ok: true, latest: r.updateInfo?.version || '', current: app.getVersion(), state: status.state, prerelease };
     } catch (err) {
+      alog.error('check failed', { source, prerelease, message: err && err.message ? err.message : String(err) });
       sendStatus({ state: 'error', message: zhError(err) });
       if (source === 'tray') notify?.({ title: '追番助手', body: '检查应用更新失败：' + zhError(err) });
       return { ok: false, reason: (prerelease ? '获取预发布版本失败：' : '') + zhError(err) };
@@ -215,6 +231,7 @@ export function createAppUpdate({
   function handleBeforeQuit(event) {
     if (!app.isPackaged || !downloaded || installStarted || installAborted || smoke) return false;
     event.preventDefault();
+    alog.info('auto install requested on quit');
     if (installPreparing) return true;
     installPreparing = true;
     beginUpdateInstall('before-quit').then((r) => {

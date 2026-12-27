@@ -1,0 +1,26 @@
+dsh-mikan / 追番助手
+Copyright (c) 2026 dsh-mikan contributors
+
+The source code in this repository is licensed under the MIT + NO CLAUDE
+License (MITNC-1.0), SPDX-License-Identifier: LicenseRef-MITNC-1.0.
+See the LICENSE file for the full terms.
+
+MITNC-1.0 is a source-available license (not an OSI-approved open source
+license). Commercial use is permitted for everyone who is not an Excluded
+Party; Anthropic, PBC and its Affiliates, related personnel and related
+crawlers, training pipelines, evaluation harnesses, models, products and
+services are Excluded Parties and receive no rights under the license.
+
+The MITNC-1.0 license text comes from the official MITNC project:
+https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE
+Original MITNC-1.0 copyright (c) 2026 The Shop; the copyright line in this
+project's LICENSE is replaced with the project's own copyright notice as
+described by the MITNC adopter instructions.
+
+Versions released before this license change remain available under the MIT
+License; the archived MIT text is at docs/licenses/MIT-historical.txt.
+
+Third-party components and bundled binaries (including FFmpeg, MKVToolNix,
+aria2 and 7-Zip) keep their own licenses. See
+desktop/resources/licenses/THIRD-PARTY-NOTICES.md and the license files in
+desktop/resources/licenses/.
