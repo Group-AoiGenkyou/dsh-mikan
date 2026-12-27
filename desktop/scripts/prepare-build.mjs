@@ -85,7 +85,7 @@ const appPkg = {
       { from: 'desktop/resources/licenses', to: 'licenses', filter: ['**/*'] },
     ],
     asar: true,
-    publish: [{ provider: 'github', owner: 'nakinashi', repo: 'dsh-mikan' }],
+    publish: [{ provider: 'github', owner: 'Group-AoiGenkyou', repo: 'dsh-mikan' }],
     win: {
       target: [{ target: 'nsis', arch: ['x64'] }, { target: 'zip', arch: ['x64'] }],
       icon: 'build/icon.ico',

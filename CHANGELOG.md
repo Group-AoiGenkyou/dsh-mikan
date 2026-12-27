@@ -1,6 +1,12 @@
 # 更新日志
 
-## 未发布（许可变更）
+## 未发布
+
+### 仓库迁移
+
+- 仓库从 `nakinashi/dsh-mikan` 迁移到 `Group-AoiGenkyou/dsh-mikan`：同步更新根 `package.json` 的 repository / homepage / bugs 链接与桌面端自动更新发布配置 `publish.owner` 为 `Group-AoiGenkyou`
+- 桌面端 `appId: com.nakinashi.dsh-mikan.desktop` 与 `AppUserModelId` 保持不变，避免影响已安装用户的数据目录、单实例与自动更新识别；已发布的 `v0.4.5-beta.2` 资产内仍记录旧 owner，GitHub 旧仓库地址会重定向，下一版构建/发布起改用新 owner
+- `awesome-dsh-plugin` 插件市场目录条目的 GitHub url / name / icon 仍需单独 PR 更新（npm 包名 `dsh-mikan` 不变）
 
 ### 许可
 

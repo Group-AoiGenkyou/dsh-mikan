@@ -7,11 +7,11 @@
   "author": "琉璃羽Ryuribana",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/nakinashi/dsh-mikan.git"
+      "url": "git+https://github.com/Group-AoiGenkyou/dsh-mikan.git"
   },
-  "homepage": "https://github.com/nakinashi/dsh-mikan#readme",
+    "homepage": "https://github.com/Group-AoiGenkyou/dsh-mikan#readme",
   "bugs": {
-    "url": "https://github.com/nakinashi/dsh-mikan/issues"
+      "url": "https://github.com/Group-AoiGenkyou/dsh-mikan/issues"
   },
   "keywords": [
     "dsh",
