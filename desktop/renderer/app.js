@@ -2783,7 +2783,7 @@ const CFG_IDS = {
   downloader: 'cfgDownloader', savePath: 'cfgSavePath', checkIntervalMinutes: 'cfgCheckInterval', namePreference: 'cfgNamePreference',
   bitcometBase: 'cfgBitcometBase', bitcometUser: 'cfgBitcometUser', bitcometPassword: 'cfgBitcometPassword',
   qbittorrentBase: 'cfgQbittorrentBase', qbittorrentUser: 'cfgQbittorrentUser', qbittorrentPassword: 'cfgQbittorrentPassword',
-  proxy: 'cfgProxy', mikanBase: 'cfgMikanBase', bgmBase: 'cfgBgmBase', nyaaBase: 'cfgNyaaBase',
+  proxy: 'cfgProxy', mikanBase: 'cfgMikanBase', mikanAdapterMode: 'cfgMikanAdapterMode', bgmBase: 'cfgBgmBase', nyaaBase: 'cfgNyaaBase',
   animesgardenBase: 'cfgAnimesgardenBase', bangumimoeBase: 'cfgBangumimoeBase', dmhyBase: 'cfgDmhyBase',
   acgripBase: 'cfgAcgripBase', anibtBase: 'cfgAnibtBase', mkvMergePath: 'cfgMkvMergePath', ffmpegPath: 'cfgFfmpegPath',
 };

@@ -1,4 +1,6 @@
-## 0.4.5 体验版（0.4.5-beta.1 已发布；beta.2 本地修复中）
+## 0.4.5 体验版（0.4.5-beta.1、beta.2 已发布；beta.3 本地构建）
+
+- **0.4.5-beta.3（本地构建）**：新增公开/游客安全的 Mikan 适配 API `core/mikan-adapter.js`（搜索、季度表、番剧详情、ExpandBangumi 公开字幕组、ExpandEpisodeTable、RSS Classic/Bangumi），统一归一化且保留旧 Mikan 接口与解析器；旧公开查询改走适配层。设置 → 网络 / 镜像新增「Mikan 工具层」下拉（`mikanAdapterMode`：`public` 新版公开适配层 / `legacy` 旧版 Mikan 接口），自动保存、下一次查询生效。beta3 只覆盖游客与登录结果一致的公开端点；登录态/个人化端点（MyBangumi、个人 CoverFlow、showSubscribed、EpisodeUpdateRows、私人 RSS）与周表适配/数据同步留待 beta4 与正式版；`PublishData` 属发布页数据不纳入公开适配层。插件端与桌面端同步升到 0.4.5-beta.3。
 
 - **0.4.5-beta.2（本地修复中）**：内置 aria2c 任务状态查询超时容错（保留上次任务列表、自动重试、错误中文化）；合并多界面并发轮询；新增桌面端统一诊断日志 `%APPDATA%\dsh-mikan-desktop\logs\app.log`（覆盖启动/窗口/悬浮窗/IPC/订阅/搜索/下载/工具更新/应用更新/Agent/Renderer 异常及 aria2 详情，2MB 轮转）；下载页新增「打开日志文件夹」。设置 → 下载器新增可选「自动做种」（默认关，仅内置 aria2c 的 BT/磁力任务；不限制分享率、不占新下载并发；可运行中切换，关闭会暂停做种任务）。下载页底部日志行移除，日志文件夹入口移到设置页最后一行；BT 任务新增「开始做种」/「暂停做种」切换按钮（自动做种改为按任务选项控制）；修复悬浮窗切页/切应用后图标消失只剩气泡：图标自动重新置顶，未固定气泡自动收起，气泡标题栏可拖动并新增「×」关闭按钮。桌面端升级，插件端保持 0.4.5-beta.1。
 

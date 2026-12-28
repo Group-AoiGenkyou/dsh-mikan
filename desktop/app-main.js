@@ -663,7 +663,7 @@ function registerIpc() {
   /* ================= 设置 ================= */
 
   handle('config:setMany', async (_event, patch = {}) => {
-    const allowed = ['downloader', 'proxy', 'bitcometBase', 'bitcometUser', 'bitcometPassword', 'qbittorrentBase', 'qbittorrentUser', 'qbittorrentPassword', 'mikanBase', 'bgmBase', 'nyaaBase', 'animesgardenBase', 'bangumimoeBase', 'dmhyBase', 'acgripBase', 'anibtBase', 'savePath', 'checkIntervalMinutes', 'namePreference', 'mkvMergePath', 'ffmpegPath', 'biliCachePath', 'libraries'];
+    const allowed = ['downloader', 'proxy', 'bitcometBase', 'bitcometUser', 'bitcometPassword', 'qbittorrentBase', 'qbittorrentUser', 'qbittorrentPassword', 'mikanBase', 'mikanAdapterMode', 'bgmBase', 'nyaaBase', 'animesgardenBase', 'bangumimoeBase', 'dmhyBase', 'acgripBase', 'anibtBase', 'savePath', 'checkIntervalMinutes', 'namePreference', 'mkvMergePath', 'ffmpegPath', 'biliCachePath', 'libraries'];
     const clean = {};
     for (const key of allowed) {
       if (!patch || patch[key] === undefined) continue;
@@ -2079,6 +2079,28 @@ if (gotSingleInstanceLock) app.whenReady().then(async () => {
         })()`);
         console.log('DSH_MIKAN_SMOKE_SEARCHPAGING045 ' + JSON.stringify(r));
       } catch (err) { console.error('[dsh-mikan] smoke extra(searchPaging045) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'mikanToolSwitchUi') {
+      try {
+        const r = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          await sleep(500);
+          document.querySelector('#tabs .tab[data-tab="settings"]').click();
+          await sleep(700);
+          const sel = document.getElementById('cfgMikanAdapterMode');
+          if (!sel) return { exists: false };
+          const before = sel.value;
+          const optValues = [...sel.options].map((o) => o.value);
+          sel.value = 'legacy'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+          for (let i = 0; i < 40; i++) { await sleep(150); const r = await window.dshMikan.getConfig(); const c = r && r.config; if (c && c.mikanAdapterMode === 'legacy' && !sel.disabled) break; }
+          const legacy = (await window.dshMikan.getConfig()).config;
+          sel.value = 'public'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+          for (let i = 0; i < 40; i++) { await sleep(150); const r = await window.dshMikan.getConfig(); const c = r && r.config; if (c && c.mikanAdapterMode === 'public' && !sel.disabled) break; }
+          const pub = (await window.dshMikan.getConfig()).config;
+          return { exists: true, before, optValues, legacy: legacy && legacy.mikanAdapterMode, public: pub && pub.mikanAdapterMode, final: sel.value };
+        })()`);
+        console.log('DSH_MIKAN_SMOKE_MIKANTOOL ' + JSON.stringify(r));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(mikanToolSwitchUi) failed:', err?.message || err); }
     }
     if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'aria2SeedUi') {
       try {

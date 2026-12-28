@@ -102,7 +102,7 @@ export function createService(options = {}) {
   // Media library operations live in core/media.js.
   const { deployLibrary } = createMediaLibrary({ loadConfig, saveConfig, getEnv, resolveNames });
   // Mikan queries live in core/mikan-api.js.
-  const { buildCatalog, resolveSeriesIds, buildFullBundles, searchReleases, seasonList, bangumiInfo, works, subscribeGroup } = createMikanApi({
+  const { buildCatalog, resolveSeriesIds, buildFullBundles, searchReleases, seasonList, bangumiInfo, works, subscribeGroup, mikanAdapter } = createMikanApi({
     detectEnv, getEnv, loadConfig, mikanClient, store, resolveNames, resolveAirDate,
   });
   // 0.4.0: 搜索源统一成 Source 契约，新源只需要写 adapter。
@@ -427,7 +427,7 @@ export function createService(options = {}) {
     exportConfig, importConfig,
     detectEnv, getEnv, loadConfig, saveConfig, resetEnv, downloaderInfo, downloaderClient,
     mikanClient,
-    seasonList, bangumiInfo, works, subscribeGroup, searchReleases, buildCatalog,
+    seasonList, bangumiInfo, works, subscribeGroup, searchReleases, buildCatalog, mikanAdapter,
     resolveSeriesIds, buildFullBundles,
     deployLibrary, bgmIndexStatus, buildIndexFromData, saveBgmIndex, fetchText,
     resolveNames, createNyaaClient, checkAll,

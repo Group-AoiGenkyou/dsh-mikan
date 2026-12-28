@@ -999,7 +999,7 @@ export function createHttpHandler(deps) {
             }
             if (route === '/config' && req.method === 'POST') {
               const body = await readBody(req);
-              const allowed = ['downloader', 'proxy', 'bitcometBase', 'qbittorrentBase', 'qbittorrentUser', 'qbittorrentPassword', 'mikanBase', 'bgmBase', 'nyaaBase', 'animesgardenBase', 'bangumimoeBase', 'dmhyBase', 'acgripBase', 'anibtBase', 'savePath', 'checkIntervalMinutes', 'namePreference', 'mkvMergePath', 'ffmpegPath', 'biliCachePath'];
+              const allowed = ['downloader', 'proxy', 'bitcometBase', 'qbittorrentBase', 'qbittorrentUser', 'qbittorrentPassword', 'mikanBase', 'mikanAdapterMode', 'bgmBase', 'nyaaBase', 'animesgardenBase', 'bangumimoeBase', 'dmhyBase', 'acgripBase', 'anibtBase', 'savePath', 'checkIntervalMinutes', 'namePreference', 'mkvMergePath', 'ffmpegPath', 'biliCachePath'];
               const patch = {};
               for (const key of allowed) {
                 if (body[key] !== undefined) patch[key] = body[key];

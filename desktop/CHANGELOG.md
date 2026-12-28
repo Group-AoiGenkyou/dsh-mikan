@@ -1,5 +1,14 @@
 # 追番助手桌面端更新日志（仅桌面端；插件端更新日志见仓库根目录 CHANGELOG.md）
 
+## 0.4.5-beta.3
+
+### 新增 / 改进
+
+- 新增公开/游客安全的 Mikan 适配 API（`core/mikan-adapter.js`）：统一搜索、季度表、番剧详情、字幕组、完整集数与 RSS 查询，标记 `auth: 'none'`；旧的 Mikan 接口与返回结构保留
+- 设置 → 网络 / 镜像新增「Mikan 工具层」开关：可在新版（公开适配层）与旧版（旧 Mikan 接口）之间切换，自动保存到配置，下一次查询生效
+- beta3 只使用游客与登录结果一致的公开端点（Search、BangumiCoverFlowByDayOfWeek、Bangumi 详情、ExpandBangumi 公开内容、ExpandEpisodeTable、RSS Classic/Bangumi）；登录态/个人化端点与周表同步留待 beta4 和正式版
+- 说明：本版本包含共享 `core/` / `lib/` 的 Mikan 适配层改动，插件端与桌面端同步升级到 `0.4.5-beta.3`；发布前仍按发布规则运行门禁与打包验证
+
 ## 0.4.5-beta.2
 
 ### 修复

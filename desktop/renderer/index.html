@@ -391,6 +391,7 @@
         <div class="grid2">
           <label class="field"><span class="lbl">代理（空 = 直连）</span><input id="cfgProxy" class="input" placeholder="http://127.0.0.1:7890"></label>
           <label class="field"><span class="lbl">蜜柑镜像</span><input id="cfgMikanBase" class="input"></label>
+          <label class="field"><span class="lbl">Mikan 工具层</span><select id="cfgMikanAdapterMode" class="input"><option value="public">新版（公开适配层 · beta3）</option><option value="legacy">旧版（旧 Mikan 接口）</option></select></label>
           <label class="field"><span class="lbl">Bangumi API</span><input id="cfgBgmBase" class="input"></label>
           <label class="field"><span class="lbl">nyaa 镜像</span><input id="cfgNyaaBase" class="input"></label>
           <label class="field"><span class="lbl">Anime Garden 镜像</span><input id="cfgAnimesgardenBase" class="input"></label>
@@ -399,6 +400,7 @@
           <label class="field"><span class="lbl">ACG.RIP 镜像</span><input id="cfgAcgripBase" class="input"></label>
           <label class="field"><span class="lbl">AniBT 镜像</span><input id="cfgAnibtBase" class="input"></label>
         </div>
+        <p class="hint">Mikan 工具层可切换新旧两版：新版使用 beta3 公开适配层（ExpandBangumi / ExpandEpisodeTable / RSS / 搜索等），旧版保留旧的 Mikan 接口路径；两版当前都只使用游客与登录结果一致的公开端点，不涉及登录或账号数据。切换后下一次查询生效。</p>
       </section>
       <section class="card">
         <div class="row">

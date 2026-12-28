@@ -1,6 +1,15 @@
 # 更新日志
 
-## 未发布
+## 0.4.5-beta.3
+
+### Mikan 公开适配层（beta3）
+
+- 新增公开/游客安全的 Mikan 适配 API `core/mikan-adapter.js`：统一封装 `searchPage`、`seasonFlow`、`bangumi`、`subgroups`、`episodes`、`rssClassic`、`rssBangumi`，声明 `auth: 'none'` 与能力范围
+- 设置 → 网络 / 镜像新增「Mikan 工具层」下拉（`mikanAdapterMode`）：默认 `public` 使用新版公开适配层，可切换 `legacy` 回旧 Mikan 接口；桌面端、插件端 `mikan_ops config` 与 HTTP `/config` 同步支持并即时生效
+- 新增 `parseExpandBangumi` 解析 `/Home/ExpandBangumi` 的字幕组 HTML 片段
+- 现有公开 Mikan 查询（季度表、番剧详情/聚合、字幕组集数、搜索、订阅初始化）改走适配层，保持原有输出结构与旧 Mikan 接口兼容；`createService().mikanAdapter` 暴露新适配器实例，旧 `lib/mikan.js` / `core/mikan-api.js` 接口继续保留
+- beta3 只覆盖游客与登录结果一致的公开端点（RSS Classic/Bangumi、Search、BangumiCoverFlowByDayOfWeek、Bangumi 详情、ExpandBangumi 公开内容、ExpandEpisodeTable）；登录态/个人化端点（MyBangumi、个人 CoverFlow、showSubscribed、EpisodeUpdateRows、私人 RSS）与周表适配/同步留待 beta4 和正式版
+- `/Home/PublishData` 是字幕组发布资源用的登录态数据，不属于用户侧公开适配层；本研究与后续适配边界见 `docs/MIKAN-API-ADAPTER.md`
 
 ### 仓库迁移
 

@@ -113,6 +113,7 @@ dsh plugin --profile web add dsh-mikan
 | `qbittorrentBase` | `http://127.0.0.1:8080` | qBittorrent WebUI 地址 |
 | `qbittorrentUser` / `qbittorrentPassword` | 空 | qB 凭据；localhost 免认证时可留空 |
 | `mikanBase` | 空 | 自定义蜜柑镜像 |
+| `mikanAdapterMode` | `public` | Mikan 工具层：`public` = 新版公开适配层（beta3），`legacy` = 旧版 Mikan 接口 |
 | `bgmBase` | 空 | 自定义 Bangumi API |
 | `nyaaBase` | 空 | 自定义 nyaa 镜像 |
 | `animesgardenBase` | 空 | 自定义 Anime Garden 镜像 |

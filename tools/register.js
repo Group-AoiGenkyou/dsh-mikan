@@ -122,6 +122,7 @@ export function registerTools(ctx, deps) {
         qbittorrentUser: { type: 'string', description: 'config: qBittorrent user.' },
         qbittorrentPassword: { type: 'string', description: 'config: qBittorrent password.' },
         mikanBase: { type: 'string', description: 'config: Mikan mirror.' },
+        mikanAdapterMode: { type: 'string', enum: ['public', 'legacy'], description: 'config: Mikan tool layer (public = beta3 public adapter, legacy = old Mikan interface).' },
         bgmBase: { type: 'string', description: 'config: Bangumi API base.' },
         nyaaBase: { type: 'string', description: 'config: nyaa mirror.' },
         savePath: { type: 'string', description: 'config: download directory.' },
@@ -147,7 +148,7 @@ export function registerTools(ctx, deps) {
 
       if (action === 'config') {
         const patch = {};
-        for (const key of ['downloader', 'proxy', 'bitcometBase', 'qbittorrentBase', 'qbittorrentUser', 'qbittorrentPassword', 'mikanBase', 'bgmBase', 'nyaaBase', 'savePath', 'checkIntervalMinutes', 'namePreference', 'mkvMergePath', 'ffmpegPath']) {
+        for (const key of ['downloader', 'proxy', 'bitcometBase', 'qbittorrentBase', 'qbittorrentUser', 'qbittorrentPassword', 'mikanBase', 'mikanAdapterMode', 'bgmBase', 'nyaaBase', 'savePath', 'checkIntervalMinutes', 'namePreference', 'mkvMergePath', 'ffmpegPath']) {
           if (args?.[key] !== undefined) patch[key] = args[key];
         }
         if (Object.keys(patch).length === 0) return { action, config: await loadConfig(), changed: false };

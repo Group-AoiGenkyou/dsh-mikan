@@ -6,16 +6,10 @@
  * it — so they live together behind one factory that receives their
  * dependencies instead of reaching into plugin state.
  */
-import {
-  parseRss,
-  parseSeasonFlow,
-  parseBangumiPage,
-  parseBangumiWorks,
-  parseSearchPage,
-} from '../lib/mikan.js';
 import { loadCatalog, saveCatalog, findSeriesInCatalog, setSeason } from '../lib/catalog.js';
 import { normTitle, fmtSize, parseBytes, mapLimit } from './util.js';
 import { extractSeriesName } from './title.js';
+import { createPublicMikanAdapter, createLegacyMikanAdapter, createSwitchableMikanAdapter } from './mikan-adapter.js';
 
 /**
  * @param {{
@@ -29,6 +23,22 @@ import { extractSeriesName } from './title.js';
  * }} deps
  */
 export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, store, resolveNames, resolveAirDate }) {
+  const getMikanClient = async () => {
+    await detectEnv();
+    const cfg = await loadConfig();
+    return mikanClient(cfg);
+  };
+  const publicAdapter = createPublicMikanAdapter({ getClient: getMikanClient });
+  const legacyAdapter = createLegacyMikanAdapter({ getClient: getMikanClient });
+  const mikanAdapter = createSwitchableMikanAdapter({
+    publicAdapter,
+    legacyAdapter,
+    getMode: async () => {
+      try { return (await loadConfig()).mikanAdapterMode === 'legacy' ? 'legacy' : 'public'; }
+      catch { return 'public'; }
+    },
+  });
+
   /** Season lists cached for an hour; resolving ids can touch several seasons. */
   const seasonCache = new Map();
 
@@ -178,7 +188,6 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
     }
 
     const bundles = [];
-    const cfg = await loadConfig();
     const dedupe = new Set();
     for (const { series, groups } of [...wanted.values()].slice(0, maxSeries)) {
       let bangumiId = '';
@@ -190,7 +199,7 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
 
       let page;
       try {
-        page = parseBangumiPage(await mikanClient(cfg).get(`/Home/Bangumi/${bangumiId}`), bangumiId);
+        page = await mikanAdapter.bangumi(bangumiId);
       } catch { continue; }
 
       for (const gname of [...groups].slice(0, maxGroups)) {
@@ -243,8 +252,7 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
     const cfg = await loadConfig();
 
     const searchOnce = async (term) => {
-      const html = await mikanClient(cfg).get('/Home/Search?searchstr=' + encodeURIComponent(term));
-      return parseSearchPage(html).resources;
+      return (await mikanAdapter.searchPage(term)).resources;
     };
 
     let usedName = kw;
@@ -411,12 +419,7 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
   }
 
   async function seasonList(year, season) {
-    await detectEnv();
-    const cfg = await loadConfig();
-    const html = await mikanClient(cfg).get(
-      `/Home/BangumiCoverFlowByDayOfWeek?year=${year}&seasonStr=${encodeURIComponent(season)}`,
-    );
-    const { groups } = parseSeasonFlow(html);
+    const { groups } = await mikanAdapter.seasonFlow(year, season);
     const local = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     return groups
       .map((g) => ({
@@ -443,7 +446,7 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
       hasWorks: false,
     };
     try {
-      const page = parseBangumiPage(await mikanClient(cfg).get(`/Home/Bangumi/${encodeURIComponent(bangumiId)}`), bangumiId);
+      const page = await mikanAdapter.bangumi(bangumiId);
       if (page.hasWorks) {
         info.title = page.title || fallbackTitle;
         info.weekday = page.weekday;
@@ -471,19 +474,13 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
 
   /** Level 3: one subgroup's releases for a bangumi; hashes only, no magnets. */
   async function works(bangumiId, subgroupId = '', limit = 30) {
-    await detectEnv();
-    const cfg = await loadConfig();
     let items;
     if (subgroupId) {
       // /Home/ExpandEpisodeTable returns the subgroup's complete table; RSS
       // stops at 100 entries, which truncates long-running shows.
-      const html = await mikanClient(cfg).get(
-        `/Home/ExpandEpisodeTable?bangumiId=${encodeURIComponent(bangumiId)}&subtitleGroupId=${encodeURIComponent(subgroupId)}&take=1000`,
-      );
-      items = parseBangumiWorks(html);
+      items = await mikanAdapter.episodes(bangumiId, subgroupId, { take: 1000 });
     } else {
-      const q = `/RSS/Bangumi?bangumiId=${encodeURIComponent(bangumiId)}`;
-      items = parseRss(await mikanClient(cfg).get(q));
+      items = await mikanAdapter.rssBangumi(bangumiId);
     }
     const cap = Math.max(1, Math.min(Number(limit) || 30, 500));
     const bucket = (v) => items.filter((r) => (r.subtitle || 'multi') === v).length;
@@ -508,21 +505,16 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
 
   /** Follow one subgroup: seeds lastSeen from that subgroup's newest episode and peak from the whole series. */
   async function subscribeGroup(input) {
-    await detectEnv();
-    const cfg = await loadConfig();
-    const client = mikanClient(cfg);
     const bangumiId = String(input.bangumiId || '');
     const subgroupId = String(input.subgroupId || '');
     let lastSeen = 0;
     try {
-      const items = parseRss(await client.get(
-        `/RSS/Bangumi?bangumiId=${encodeURIComponent(bangumiId)}${subgroupId ? `&subgroupid=${encodeURIComponent(subgroupId)}` : ''}`,
-      ));
+      const items = await mikanAdapter.rssBangumi(bangumiId, subgroupId);
       lastSeen = items.reduce((m, r) => Math.max(m, Number(r.episode) || 0), 0);
     } catch { /* new subgroup starts at 0 */ }
     let peak = 0;
     try {
-      const all = parseRss(await client.get(`/RSS/Bangumi?bangumiId=${encodeURIComponent(bangumiId)}`));
+      const all = await mikanAdapter.rssBangumi(bangumiId);
       peak = all.reduce((m, r) => Math.max(m, Number(r.episode) || 0), 0);
     } catch { /* keep 0 */ }
     const sub = await store.upsertSubgroup({
@@ -547,5 +539,6 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
     bangumiInfo,
     works,
     subscribeGroup,
+    mikanAdapter,
   };
 }
