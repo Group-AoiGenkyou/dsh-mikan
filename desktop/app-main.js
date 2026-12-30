@@ -3,7 +3,7 @@
  *
  * 逻辑都在共享服务层 core/service.js —— 这里只负责窗口、IPC 和文件对话框。
  */
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, safeStorage, session as electronSession, shell, Tray } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -51,6 +51,8 @@ let quitStopping = null;
 let hideHintShown = false;
 let checkTimer = null;
 let subCheckRunning = false;
+let mikanSavedAccount = null;
+let mikanAccountLoaded = false;
 
 if (process.platform === 'win32') {
   try { app.setAppUserModelId('com.nakinashi.dsh-mikan.desktop'); } catch { /* ignore */ }
@@ -69,6 +71,61 @@ const mainLog = {
   error: (...a) => (a.length >= 3 ? diagLog.error(a[0], a[1], a[2]) : diagLog.error('main', a[0], a[1])),
 };
 mainLog.info('app starting', { version: VERSION, packaged: app.isPackaged, platform: process.platform, arch: process.arch, baseDir: BASE_DIR, electron: process.versions.electron, node: process.versions.node });
+
+// Mikan account credentials are encrypted with Electron safeStorage (DPAPI on
+// Windows) and never fall back to plaintext/base64. Decryption happens lazily
+// in the main process; the renderer only receives username/status.
+function mikanAccountFile() {
+  return path.join(BASE_DIR, 'mikan-account.dat');
+}
+
+function getMikanSavedAccount() {
+  if (mikanAccountLoaded) return mikanSavedAccount;
+  mikanAccountLoaded = true;
+  try {
+    const file = mikanAccountFile();
+    if (!fs.existsSync(file)) return null;
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    const parsed = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
+    if (parsed && typeof parsed.username === 'string' && typeof parsed.password === 'string' && parsed.username && parsed.password) {
+      mikanSavedAccount = { username: parsed.username, password: parsed.password };
+    }
+  } catch (err) {
+    mainLog.warn('mikan account load failed', { message: err && err.message ? String(err.message).slice(0, 160) : String(err) });
+  }
+  return mikanSavedAccount;
+}
+
+function saveMikanSavedAccount(account) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('系统安全存储不可用，无法保存蜜柑凭据');
+  const encrypted = safeStorage.encryptString(JSON.stringify({ username: account.username, password: account.password }));
+  fs.mkdirSync(BASE_DIR, { recursive: true });
+  fs.writeFileSync(mikanAccountFile(), encrypted, { mode: 0o600 });
+  mikanSavedAccount = { username: account.username, password: account.password };
+  mikanAccountLoaded = true;
+}
+
+function clearMikanSavedAccount() {
+  try { fs.unlinkSync(mikanAccountFile()); } catch { /* already absent */ }
+  mikanSavedAccount = null;
+  mikanAccountLoaded = true;
+}
+
+// Login must use https://mikanani.me, which may need the system proxy even
+// when the user has not filled the Mikan mirror/proxy fields. Electron's
+// Chromium proxy resolver exposes the OS proxy (e.g. Clash 127.0.0.1:7890).
+async function resolveMikanSessionProxy() {
+  try {
+    const cfg = await service.loadConfig();
+    if (cfg.proxy) return cfg.proxy;
+  } catch { /* fall through to system proxy */ }
+  try {
+    const spec = await electronSession.defaultSession.resolveProxy('https://mikanani.me');
+    const m = String(spec || '').match(/(?:HTTPS?|PROXY)\s+([^;\s]+)/i);
+    if (m && m[1]) return 'http://' + m[1].replace(/^https?:\/\//i, '');
+  } catch { /* direct */ }
+  return '';
+}
 try {
   process.on('uncaughtExceptionMonitor', (err) => {
     mainLog.error('uncaughtException', { message: err && err.message ? err.message : String(err), stack: err && err.stack ? String(err.stack).slice(0, 4000) : '' });
@@ -165,6 +222,7 @@ const IPC_QUIET_CHANNELS = new Set([
   'status:overview', 'updates:status', 'order:get', 'sub:schedule', 'sources:list', 'app:updateState', 'app:updatePrefsGet',
   'app:updateCacheInfo', 'window:isMaximized', 'staging:files', 'staging:scan', 'media:catalog', 'media:names', 'media:align',
   'cover:list', 'bili:scan', 'mikan:season', 'mikan:bangumi', 'mikan:works', 'ai:chats:list', 'ai:chats:get', 'ai:settings:get',
+  'mikan:accountStatus',
 ]);
 const IPC_IMPORTANT_CHANNELS = new Set([
   'config:set', 'config:setMany', 'config:exportFile', 'config:importFile', 'sources:search', 'tools:updateCheck', 'tools:updateRun',
@@ -173,6 +231,7 @@ const IPC_IMPORTANT_CHANNELS = new Set([
   'downloader:openLogFolder', 'downloader:autoSeedSet', 'downloader:seedSet', 'updates:check', 'updates:ack', 'sub:subscribe', 'sub:remove', 'sub:advance', 'sub:silent',
   'mkv:process', 'cover:process', 'bili:convert', 'media:op', 'ai:send', 'ai:stop', 'ai:confirm', 'ai:settings:save', 'ai:settings:test',
   'ai:chats:create', 'ai:chats:delete',
+  'mikan:login', 'mikan:logout', 'mikan:syncMyBangumi',
 ]);
 
 function registerIpc() {
@@ -448,6 +507,48 @@ function registerIpc() {
     if (!id) return { ok: false, reason: '缺少 bangumiId' };
     const r = await service.works(id, String(args.subgroupId || ''), args.limit || 60);
     return { ok: true, ...r };
+  });
+
+  handle('mikan:accountStatus', async () => {
+    const saved = getMikanSavedAccount();
+    const status = await service.mikanAccountStatus();
+    return {
+      ok: true,
+      configured: Boolean(saved),
+      connected: Boolean(status.loggedIn),
+      username: status.username || (saved && saved.username) || '',
+    };
+  });
+
+  handle('mikan:login', async (_event, payload = {}) => {
+    const username = String(payload.username || '').trim();
+    const password = String(payload.password || '');
+    if (!username || !password) return { ok: false, reason: '请输入蜜柑用户名和密码' };
+    if (!safeStorage.isEncryptionAvailable()) return { ok: false, reason: '系统安全存储不可用，无法保存蜜柑凭据' };
+    const proxy = await resolveMikanSessionProxy();
+    const result = await service.mikanLogin(username, password, { proxy });
+    saveMikanSavedAccount({ username: result.username || username, password });
+    return { ok: true, username: result.username || username };
+  });
+
+  handle('mikan:logout', async () => {
+    await service.mikanLogout();
+    clearMikanSavedAccount();
+    return { ok: true };
+  });
+
+  handle('mikan:syncMyBangumi', async () => {
+    const saved = getMikanSavedAccount();
+    if (saved) {
+      // Refresh the session on explicit sync; failed/expired cookies are not
+      // persisted, only the encrypted credentials are.
+      const proxy = await resolveMikanSessionProxy();
+      await service.mikanLogin(saved.username, saved.password, { proxy });
+    } else {
+      const status = await service.mikanAccountStatus();
+      if (!status.loggedIn) return { ok: false, reason: '请先登录蜜柑账号' };
+    }
+    return service.syncMikanMyBangumi();
   });
 
   handle('sub:schedule', async () => ({ ok: true, subscriptions: await service.store.listSubscriptions() }));
@@ -2101,6 +2202,150 @@ if (gotSingleInstanceLock) app.whenReady().then(async () => {
         })()`);
         console.log('DSH_MIKAN_SMOKE_MIKANTOOL ' + JSON.stringify(r));
       } catch (err) { console.error('[dsh-mikan] smoke extra(mikanToolSwitchUi) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'mikanAccountUi') {
+      try {
+        const r = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          await sleep(400);
+          document.querySelector('#tabs .tab[data-tab="follow"]').click();
+          await sleep(350);
+          const btn = document.getElementById('mikanAccountBtn');
+          const authChip = document.getElementById('stMikanLogin');
+          const inNetStatus = Boolean(btn && btn.closest('#netStatus'));
+          const leftOfRefresh = Boolean(btn && btn.nextElementSibling && btn.nextElementSibling.id === 'stRefreshBtn');
+          const chipBeforeMode = Boolean(authChip && authChip.nextElementSibling && authChip.nextElementSibling.id === 'stMode');
+          const guestChip = Boolean(authChip && authChip.textContent === '游客模式' && authChip.className.includes('mikan-guest') && authChip.style.display !== 'none');
+          const guestButton = Boolean(btn && btn.textContent === '登录蜜柑');
+          const syncBtn = document.getElementById('syncMikanBtn');
+          const guestSyncHidden = Boolean(syncBtn && syncBtn.style.display === 'none');
+          const syncBeforeSeason = Boolean(syncBtn && syncBtn.nextElementSibling && syncBtn.nextElementSibling.id === 'openSeasonBtn');
+          const followShowsNet = !document.getElementById('netStatus').classList.contains('hidden');
+          document.querySelector('#tabs .tab[data-tab="search"]').click();
+          await sleep(350);
+          const searchShowsNet = !document.getElementById('netStatus').classList.contains('hidden');
+          const inSearchVisible = Boolean(document.getElementById('mikanAccountBtn') && document.getElementById('mikanAccountBtn').closest('#netStatus') && !document.getElementById('netStatus').classList.contains('hidden'));
+          const searchChipVisible = Boolean(document.getElementById('stMikanLogin') && document.getElementById('stMikanLogin').style.display !== 'none');
+          document.querySelector('#tabs .tab[data-tab="follow"]').click();
+          await sleep(250);
+          const present = { mikanAccountBtn: Boolean(btn), syncMikanBtn: Boolean(syncBtn), inNetStatus, leftOfRefresh, chipBeforeMode, guestChip, guestButton, guestSyncHidden, syncBeforeSeason, followShowsNet, searchShowsNet, inSearchVisible, searchChipVisible };
+          if (btn) btn.click();
+          await sleep(350);
+          const ids = ['mikanModalUser', 'mikanModalPass', 'mikanModalLoginBtn', 'mikanModalLogoutBtn', 'mikanModalStatus'];
+          const modal = Object.fromEntries(ids.map((id) => [id, Boolean(document.getElementById(id))]));
+          const overlayOpen = !document.getElementById('overlay').classList.contains('hidden');
+          const settingsCardRemoved = !document.getElementById('mikanAccountCard');
+          const status = await window.dshMikan.mikanAccountStatus();
+          const cfg = await window.dshMikan.getConfig();
+          return { present, modal, overlayOpen, settingsCardRemoved, statusOk: Boolean(status && status.ok), configured: Boolean(status && status.configured), connected: Boolean(status && status.connected), passwordInConfig: JSON.stringify(cfg && cfg.config || {}).includes('password') };
+        })()`);
+        console.log('DSH_MIKAN_SMOKE_MIKANACCOUNT ' + JSON.stringify(r));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(mikanAccountUi) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'mikanAccountStorage') {
+      try {
+        const available = safeStorage.isEncryptionAvailable();
+        let roundtrip = false;
+        let encryptedOnDisk = false;
+        let removed = false;
+        if (available) {
+          const dummy = { username: '__smoke_user__', password: '__smoke_secret_not_real__' };
+          saveMikanSavedAccount(dummy);
+          const raw = fs.readFileSync(mikanAccountFile());
+          encryptedOnDisk = !raw.toString('utf8').includes(dummy.password) && !raw.toString('latin1').includes(dummy.password);
+          mikanSavedAccount = null;
+          mikanAccountLoaded = false;
+          const loaded = getMikanSavedAccount();
+          roundtrip = Boolean(loaded && loaded.username === dummy.username && loaded.password === dummy.password);
+          clearMikanSavedAccount();
+          removed = !fs.existsSync(mikanAccountFile());
+        }
+        console.log('DSH_MIKAN_SMOKE_MIKANSTORAGE ' + JSON.stringify({ available, encryptedOnDisk, roundtrip, removed }));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(mikanAccountStorage) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'mikanLoggedUi' && process.env.DSH_MIKAN_SMOKE_USER && process.env.DSH_MIKAN_SMOKE_PASS) {
+      try {
+        const payload = JSON.stringify({ user: process.env.DSH_MIKAN_SMOKE_USER, pass: process.env.DSH_MIKAN_SMOKE_PASS });
+        const r = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const creds = ${payload};
+          await sleep(400);
+          document.querySelector('#tabs .tab[data-tab="follow"]').click();
+          await sleep(350);
+          document.getElementById('mikanAccountBtn').click();
+          await sleep(350);
+          const user = document.getElementById('mikanModalUser');
+          const pass = document.getElementById('mikanModalPass');
+          user.value = creds.user; pass.value = creds.pass;
+          document.getElementById('mikanModalLoginBtn').click();
+          let logged = false;
+          for (let i = 0; i < 80; i++) { await sleep(250); if (document.getElementById('mikanAccountBtn').textContent === '退出登录') { logged = true; break; } }
+          const loginState = { logged, button: document.getElementById('mikanAccountBtn').textContent, chip: document.getElementById('stMikanLogin').textContent, chipClass: document.getElementById('stMikanLogin').className, passCleared: pass.value === '', modalNotice: document.getElementById('overlayNotice').textContent, syncVisible: document.getElementById('syncMikanBtn').style.display !== 'none', syncBeforeSeason: document.getElementById('syncMikanBtn').nextElementSibling && document.getElementById('syncMikanBtn').nextElementSibling.id === 'openSeasonBtn' };
+          if (logged) {
+            document.getElementById('overlayClose').click();
+            await sleep(200);
+            document.getElementById('mikanAccountBtn').click();
+            await sleep(800);
+          }
+          const afterLogout = { button: document.getElementById('mikanAccountBtn').textContent, chip: document.getElementById('stMikanLogin').textContent, chipClass: document.getElementById('stMikanLogin').className, syncHidden: document.getElementById('syncMikanBtn').style.display === 'none' };
+          return { loginState, afterLogout };
+        })()`);
+        console.log('DSH_MIKAN_SMOKE_MIKANLOGGED ' + JSON.stringify(r));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(mikanLoggedUi) failed:', err?.message || err); }
+    }
+    if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'bangumiDetailUi') {
+      try {
+        try {
+          await service.store.upsertSubgroup({
+            bangumiId: '4063', title: '魔法少女育成计划 restart', subgroupId: '583', name: 'ANi', weekday: '星期一',
+          });
+        } catch { /* smoke still exercises season path */ }
+        const r = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const waitFor = async (fn, tries = 100) => { for (let i = 0; i < tries; i++) { const v = fn(); if (v) return v; await sleep(250); } return null; };
+          await sleep(350);
+          document.querySelector('#tabs .tab[data-tab="follow"]').click();
+          await sleep(350);
+          const refresh = document.getElementById('subRefreshBtn'); if (refresh) refresh.click();
+          const weekItem = await waitFor(() => document.querySelector('.week-item'));
+          let weekPath = false;
+          if (weekItem) {
+            weekItem.click();
+            weekPath = Boolean(await waitFor(() => document.querySelector('.bangumi-detail')));
+          }
+          let detailState = null;
+          if (weekPath) {
+            const cover = document.querySelector('.bangumi-cover');
+            detailState = {
+              side: Boolean(document.querySelector('.bangumi-side')),
+              cover: Boolean(cover),
+              coverKind: cover ? cover.tagName + (cover.tagName === 'IMG' ? ':' + cover.getAttribute('src') : '') : '',
+              title: document.querySelector('.bangumi-side-title')?.textContent || '',
+              meta: [...document.querySelectorAll('.bangumi-side-meta-row')].map((row) => row.textContent.trim()),
+              dateRemovedFromMain: !document.querySelector('#overlayContent > .pair-meta'),
+              groups: document.querySelectorAll('.browse-row').length,
+              wide: document.getElementById('overlay').classList.contains('bangumi-detail-mode'),
+            };
+            const worksBtn = document.querySelector('.browse-row .btn:last-child');
+            if (worksBtn) worksBtn.click();
+            await sleep(900);
+          }
+          const worksNoDetail = !document.querySelector('.bangumi-detail');
+          const backBtn = document.querySelector('#overlayActions button');
+          if (backBtn) backBtn.click();
+          const backShowsDetail = Boolean(await waitFor(() => document.querySelector('.bangumi-detail')));
+          const closeBtn = document.getElementById('overlayClose'); if (closeBtn) closeBtn.click();
+          await sleep(250);
+          const openSeason = document.getElementById('openSeasonBtn'); if (openSeason) openSeason.click();
+          const firstTitle = await waitFor(() => document.querySelector('.titlelink'));
+          let seasonPath = false;
+          if (firstTitle) { firstTitle.click(); seasonPath = Boolean(await waitFor(() => document.querySelector('.bangumi-detail'))); }
+          const seasonDateRemoved = !document.querySelector('#overlayContent > .pair-meta');
+          if (closeBtn) closeBtn.click();
+          return { weekPath, detailState, worksNoDetail, backShowsDetail, seasonPath, seasonDateRemoved };
+        })()`);
+        console.log('DSH_MIKAN_SMOKE_BANGUMIDETAIL ' + JSON.stringify(r));
+      } catch (err) { console.error('[dsh-mikan] smoke extra(bangumiDetailUi) failed:', err?.message || err); }
     }
     if (process.env.DSH_MIKAN_SMOKE_EXTRA === 'aria2SeedUi') {
       try {

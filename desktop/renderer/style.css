@@ -120,6 +120,9 @@ html, body {
 }
 .chip.ok { color: var(--ok); border-color: var(--ok-border); background: var(--ok-bg); }
 .chip.bad { color: var(--bad); border-color: var(--bad-border); background: var(--bad-bg); }
+.chip.mikan-guest { color: var(--warn-text, #f0b95d); border-color: color-mix(in srgb, var(--warn-dot, #f08c00) 55%, var(--line)); background: color-mix(in srgb, var(--warn-dot, #f08c00) 14%, var(--panel)); }
+.chip.mikan-online { color: var(--ok); border-color: var(--ok-border); background: var(--ok-bg); }
+.chip.warn { color: var(--warn-text, #f0b95d); border-color: color-mix(in srgb, var(--warn-dot, #f08c00) 55%, var(--line)); background: color-mix(in srgb, var(--warn-dot, #f08c00) 14%, var(--panel)); }
 .ver { color: var(--muted); font-size: 12px; }
 
 .card {
@@ -315,6 +318,23 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .browse-row-main { flex: 1 1 auto; min-width: 0; }
 .browse-row .btn { flex: 0 0 auto; }
 .browse-list { display: flex; flex-direction: column; }
+.overlay.bangumi-detail-mode .overlay-win { width: min(1080px, 96vw); }
+.bangumi-detail { display: flex; align-items: flex-start; gap: 18px; }
+.bangumi-side { flex: 0 0 220px; width: 220px; min-width: 0; }
+.bangumi-cover { display: block; width: 100%; aspect-ratio: 400 / 560; object-fit: cover; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.bangumi-cover-empty { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+.bangumi-side-title { margin-top: 10px; font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; color: var(--text); }
+.bangumi-side-meta { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
+.bangumi-side-meta-row { display: flex; flex-wrap: wrap; gap: 2px; overflow-wrap: anywhere; }
+.bangumi-side-meta-row .lbl { margin: 0; }
+.bangumi-main { flex: 1 1 auto; min-width: 0; padding-top: 4px; }
+@media (max-width: 700px) {
+  .bangumi-detail { flex-direction: column; gap: 12px; }
+  .bangumi-side { flex: 0 0 auto; width: 100%; display: grid; grid-template-columns: 110px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+  .bangumi-side .bangumi-cover { grid-row: 1 / span 3; }
+  .bangumi-side .bangumi-side-title { margin-top: 0; }
+  .bangumi-side .bangumi-side-meta { margin-top: 4px; grid-column: 2; }
+}
 .season-picker-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .season-picker-year { width: 56px; font-weight: 600; font-size: 13px; }
 

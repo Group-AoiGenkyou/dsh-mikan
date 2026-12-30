@@ -122,6 +122,7 @@ function switchTab(tab) {
   // 追番 / 搜索 / 点单：右上角显示 连接模式 + 下载器状态；下方状态条显示各源连接状态
   const netTab = tab === 'follow' || tab === 'search';
   $('netStatus').classList.toggle('hidden', !netTab);
+  $('stMikanLogin').style.display = netTab ? '' : 'none';
   $('stMode').style.display = netTab ? '' : 'none';
   $('stDownloader').style.display = netTab ? '' : 'none';
   if (netTab) ensureStatus();
@@ -155,7 +156,7 @@ function renderNetStatus(d) {
   const mode = env.mode === 'proxy' ? `代理${env.proxy ? '（' + env.proxy + '）' : ''}` : (env.mode === 'direct' ? '直连' : '未知');
   const m = $('stMode');
   m.textContent = '连接模式：' + mode;
-  m.className = 'chip ' + (env.mode ? 'ok' : 'bad');
+  m.className = 'chip mode-chip ' + (env.mode === 'proxy' ? 'ok' : env.mode === 'direct' ? 'warn' : 'bad');
   m.title = env.mode === 'proxy' ? '通过代理访问源站' : (env.mode === 'direct' ? '直连（不走代理）' : '尚未探测到连接模式');
   const dc = $('stDownloader');
   const typeName = dl.type === 'qbittorrent' ? 'qBittorrent' : (dl.type === 'bitcomet' ? 'BitComet' : (dl.type === 'builtin' ? '内置 aria2c' : (dl.type || '下载器')));
@@ -184,14 +185,14 @@ async function refreshStatus(force) {
   btn.textContent = '检测中…';
   const m = $('stMode');
   m.textContent = '连接模式：检测中…';
-  m.className = 'chip';
+  m.className = 'chip mode-chip';
   try {
     const d = await api.statusOverview(force === true);
     if (d && d.ok) renderNetStatus(d);
-    else { m.textContent = '连接模式：获取失败'; m.className = 'chip bad'; }
+    else { m.textContent = '连接模式：获取失败'; m.className = 'chip mode-chip bad'; }
   } catch (err) {
     m.textContent = '连接模式：获取失败';
-    m.className = 'chip bad';
+    m.className = 'chip mode-chip bad';
   } finally {
     statusBusy = false;
     btn.disabled = false;
@@ -717,6 +718,7 @@ let worksLimit = 60;
 // 搜索分页状态挂在 overlay.search 上（见 search-paging.js）
 
 function closeOverlay() {
+  $('overlay').classList.remove('bangumi-detail-mode');
   $('overlay').classList.add('hidden');
   overlay.type = null;
   overlay.data = null;
@@ -728,6 +730,7 @@ function closeOverlay() {
 }
 
 function showOverlay() {
+  $('overlay').classList.toggle('bangumi-detail-mode', overlay.type === 'browse' && browse.level === 'bangumi');
   $('overlay').classList.remove('hidden');
 }
 
@@ -889,29 +892,60 @@ function renderBangumiBrowse(r) {
     hasSeason ? { text: `${browse.year}${browse.season}`, onClick: () => openSeasonBrowse(browse.year, browse.season) } : null,
     { text: r.title || browse.title || browse.bangumiId, strong: true },
   ].filter(Boolean));
-  const when = [r.weekday, r.startDate ? `开播 ${r.startDate}` : (r.airDate ? `首播 ${r.airDate}` : '')].filter(Boolean).join(' · ');
-  box.appendChild(el('div', 'pair-meta', when || '开播时间未知'));
-  const groups = r.subgroups || [];
-  if (groups.length === 0) { box.appendChild(el('p', 'hint', '这个番还没有字幕组上传作品。')); return; }
-  const list = el('div', 'browse-list');
-  for (const sg of groups) {
-    const row = el('div', 'browse-row');
-    const main = el('div', 'browse-row-main');
-    main.appendChild(el('div', 'pair-title', sg.name || sg.subgroupId));
-    row.appendChild(main);
-    const subscribed = isSubscribedGroup(browse.bangumiId, sg);
-    const bSub = el('button', 'btn primary small', subscribed ? '✓ 已订阅' : '订阅');
-    bSub.type = 'button';
-    bSub.disabled = subscribed;
-    bSub.addEventListener('click', () => subscribeGroup(sg));
-    row.appendChild(bSub);
-    const bWorks = el('button', 'btn small', '查看作品');
-    bWorks.type = 'button';
-    bWorks.addEventListener('click', () => openWorks(browse.bangumiId, (r && r.title) || browse.title, sg));
-    row.appendChild(bWorks);
-    list.appendChild(row);
+  const detail = el('div', 'bangumi-detail');
+  const side = el('aside', 'bangumi-side');
+  const title = r.title || browse.title || browse.bangumiId;
+  const coverPlaceholder = () => el('div', 'bangumi-cover bangumi-cover-empty', '暂无封面');
+  if (r.cover) {
+    const img = el('img', 'bangumi-cover');
+    img.src = r.cover;
+    img.alt = title;
+    img.loading = 'lazy';
+    img.addEventListener('error', () => { if (img.isConnected) img.replaceWith(coverPlaceholder()); }, { once: true });
+    side.appendChild(img);
+  } else {
+    side.appendChild(coverPlaceholder());
   }
-  box.appendChild(list);
+  side.appendChild(el('div', 'bangumi-side-title', title));
+  const meta = el('div', 'bangumi-side-meta');
+  const addMeta = (label, value) => {
+    const row = el('div', 'bangumi-side-meta-row');
+    row.appendChild(el('span', 'lbl', label));
+    row.appendChild(el('span', '', String(value || '未知')));
+    meta.appendChild(row);
+  };
+  addMeta('放送日期：', r.weekday);
+  addMeta('总集数：', r.totalEpisodes ? r.totalEpisodes : '');
+  addMeta('放送开始：', r.startDate || r.airDate);
+  side.appendChild(meta);
+  detail.appendChild(side);
+  const main = el('div', 'bangumi-main');
+  const groups = r.subgroups || [];
+  if (groups.length === 0) {
+    main.appendChild(el('p', 'hint', '这个番还没有字幕组上传作品。'));
+  } else {
+    const list = el('div', 'browse-list');
+    for (const sg of groups) {
+      const row = el('div', 'browse-row');
+      const rowMain = el('div', 'browse-row-main');
+      rowMain.appendChild(el('div', 'pair-title', sg.name || sg.subgroupId));
+      row.appendChild(rowMain);
+      const subscribed = isSubscribedGroup(browse.bangumiId, sg);
+      const bSub = el('button', 'btn primary small', subscribed ? '✓ 已订阅' : '订阅');
+      bSub.type = 'button';
+      bSub.disabled = subscribed;
+      bSub.addEventListener('click', () => subscribeGroup(sg));
+      row.appendChild(bSub);
+      const bWorks = el('button', 'btn small', '查看作品');
+      bWorks.type = 'button';
+      bWorks.addEventListener('click', () => openWorks(browse.bangumiId, (r && r.title) || browse.title, sg));
+      row.appendChild(bWorks);
+      list.appendChild(row);
+    }
+    main.appendChild(list);
+  }
+  detail.appendChild(main);
+  box.appendChild(detail);
 }
 
 async function subscribeGroup(sg) {
@@ -2878,6 +2912,214 @@ for (const [key, id] of Object.entries(CFG_IDS)) {
   }
 }
 
+/* ---- 蜜柑账号（追番页按钮弹窗） / 我的番组同步（beta4） ---- */
+let mikanAccountState = { configured: false, connected: false, username: '' };
+
+function isMikanLoggedIn(r) {
+  return Boolean(r && r.username && (r.connected || r.configured));
+}
+
+function mikanAccountStatusText(r) {
+  if (!isMikanLoggedIn(r)) return '未登录';
+  return r.connected ? `已登录：${r.username}` : `已保存账号（同步时自动登录）：${r.username}`;
+}
+
+function updateMikanAccountButton(r) {
+  const btn = $('mikanAccountBtn');
+  if (!btn) return;
+  if (isMikanLoggedIn(r)) {
+    btn.textContent = '退出登录';
+    btn.title = `退出蜜柑账号并清除本机保存的凭据（${r.username}）`;
+  } else {
+    btn.textContent = '登录蜜柑';
+    btn.title = '登录蜜柑账号，用于同步我的番组';
+  }
+}
+
+function updateMikanLoginChip(r) {
+  const chip = $('stMikanLogin');
+  if (!chip) return;
+  if (isMikanLoggedIn(r)) {
+    chip.textContent = `mikan已登录：${r.username}`;
+    chip.className = 'chip mikan-auth mikan-online';
+    chip.title = r.connected ? `蜜柑账号已登录：${r.username}` : `蜜柑账号已保存：${r.username}（同步时自动登录）`;
+  } else {
+    chip.textContent = '游客模式';
+    chip.className = 'chip mikan-auth mikan-guest';
+    chip.title = '未登录蜜柑账号：只能使用公开接口，无法同步「我的番组」';
+  }
+}
+
+function updateMikanSyncVisibility(r) {
+  const btn = $('syncMikanBtn');
+  if (!btn) return;
+  btn.style.display = isMikanLoggedIn(r) ? '' : 'none';
+}
+
+function updateMikanAccountUi(r) {
+  updateMikanAccountButton(r);
+  updateMikanLoginChip(r);
+  updateMikanSyncVisibility(r);
+  if ($('mikanModalStatus')) $('mikanModalStatus').textContent = mikanAccountStatusText(r);
+}
+
+async function refreshMikanAccount() {
+  try {
+    const r = await api.mikanAccountStatus();
+    if (!r || !r.ok) return null;
+    mikanAccountState = r;
+    updateMikanAccountUi(r);
+    return r;
+  } catch { return null; }
+}
+
+async function performMikanLogout() {
+  const r = await api.mikanLogout();
+  if (r && r.ok) {
+    mikanAccountState = { ok: true, configured: false, connected: false, username: '' };
+    updateMikanAccountUi(mikanAccountState);
+    setMsg('subMsg', '已退出登录并清除本机蜜柑凭据');
+  }
+  return r;
+}
+
+function openMikanAccountOverlay() {
+  overlay.type = 'mikan-account';
+  overlay.data = null;
+  showOverlay();
+  overlayNotice('');
+  setOverlayTitle([{ text: '蜜柑账号', strong: true }]);
+  setOverlayBack(null);
+  const box = overlayContent();
+  box.textContent = '';
+  const hint = el('p', 'hint', '登录蜜柑后可把「我的番组」当前季度的番剧和已订阅字幕组合并到本地周表。只添加/更新周表信息，不删除本地订阅，不覆盖已看进度和静默状态；凭据用系统安全存储加密保存，不写入配置、配置导出文件或日志。');
+  hint.style.marginTop = '0';
+  box.appendChild(hint);
+  const status = el('div', 'msg inline-msg', mikanAccountStatusText(mikanAccountState));
+  status.id = 'mikanModalStatus';
+  status.style.marginBottom = '10px';
+  box.appendChild(status);
+  const row = el('div', 'row');
+  row.style.cssText = 'flex-wrap:wrap;gap:8px;align-items:flex-end';
+  const userLabel = el('label', 'lbl', '用户名');
+  userLabel.setAttribute('for', 'mikanModalUser');
+  const user = el('input', 'input');
+  user.id = 'mikanModalUser';
+  user.autocomplete = 'username';
+  user.spellcheck = false;
+  user.placeholder = '蜜柑用户名';
+  user.style.width = '170px';
+  const passLabel = el('label', 'lbl', '密码');
+  passLabel.setAttribute('for', 'mikanModalPass');
+  const pass = el('input', 'input');
+  pass.id = 'mikanModalPass';
+  pass.type = 'password';
+  pass.autocomplete = 'current-password';
+  pass.spellcheck = false;
+  pass.placeholder = '蜜柑密码';
+  pass.style.width = '180px';
+  const loginBtn = el('button', 'btn primary', '登录并保存');
+  loginBtn.id = 'mikanModalLoginBtn';
+  loginBtn.type = 'button';
+  const logoutBtn = el('button', 'btn ghost', '退出登录');
+  logoutBtn.id = 'mikanModalLogoutBtn';
+  logoutBtn.type = 'button';
+  row.append(userLabel, user, passLabel, pass, loginBtn, logoutBtn);
+  box.appendChild(row);
+  box.appendChild(el('p', 'hint', '登录成功后回到周表点「同步蜜柑周表」即可导入；退出登录会清除本机保存的蜜柑凭据并清空会话。'));
+
+  refreshMikanAccount().then((r) => {
+    if (!r) return;
+    if (r.username && !user.value) user.value = r.username;
+    status.textContent = mikanAccountStatusText(r);
+  });
+
+  loginBtn.addEventListener('click', async () => {
+    const username = user.value.trim();
+    const password = pass.value;
+    if (!username || !password) { overlayNotice('请输入蜜柑用户名和密码', true); return; }
+    loginBtn.disabled = true;
+    overlayNotice('正在登录蜜柑…');
+    try {
+      const r = await api.mikanLogin(username, password);
+      if (r && r.ok) {
+        pass.value = '';
+        const name = r.username || username;
+        overlayNotice(`已登录并保存：${name}`);
+        mikanAccountState = { ok: true, configured: true, connected: true, username: name };
+        updateMikanAccountUi(mikanAccountState);
+        status.textContent = '已登录：' + name;
+        setMsg('subMsg', `已登录蜜柑：${name}，可点击「同步蜜柑周表」`);
+      } else {
+        overlayNotice('登录失败：' + ((r && r.reason) || '未知错误'), true);
+      }
+    } catch (err) {
+      overlayNotice('登录失败：' + (err && err.message ? err.message : err), true);
+    } finally {
+      loginBtn.disabled = false;
+    }
+  });
+
+  logoutBtn.addEventListener('click', async () => {
+    logoutBtn.disabled = true;
+    try {
+      const r = await performMikanLogout();
+      pass.value = '';
+      if (r && r.ok) {
+        user.value = '';
+        status.textContent = '未登录';
+        overlayNotice('已退出登录并清除本机蜜柑凭据');
+      } else {
+        overlayNotice('退出失败：' + ((r && r.reason) || '未知错误'), true);
+      }
+    } catch (err) {
+      overlayNotice('退出失败：' + (err && err.message ? err.message : err), true);
+    } finally {
+      logoutBtn.disabled = false;
+    }
+  });
+}
+
+$('mikanAccountBtn').addEventListener('click', async () => {
+  if (!isMikanLoggedIn(mikanAccountState)) {
+    openMikanAccountOverlay();
+    return;
+  }
+  const btn = $('mikanAccountBtn');
+  btn.disabled = true;
+  try {
+    const r = await performMikanLogout();
+    if (!r || !r.ok) setMsg('subMsg', '退出失败：' + ((r && r.reason) || '未知错误'), true);
+  } catch (err) {
+    setMsg('subMsg', '退出失败：' + (err && err.message ? err.message : err), true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('syncMikanBtn').addEventListener('click', async () => {
+  const btn = $('syncMikanBtn');
+  btn.disabled = true;
+  setMsg('subMsg', '正在登录蜜柑并同步「我的番组」…');
+  try {
+    const r = await api.mikanSyncMyBangumi();
+    if (r && r.ok) {
+      const warn = Array.isArray(r.warnings) ? r.warnings.length : 0;
+      setMsg('subMsg', `蜜柑同步完成：${r.synced || 0}/${r.total || 0} 部番剧（新增 ${r.addedSubscriptions || 0} 部，字幕组新增 ${r.addedGroups || 0} 个 / 合并 ${r.mergedGroups || 0} 个）${warn ? `；${warn} 项读取失败` : ''}`);
+      await refreshSubs();
+      if (typeof refreshUpdates === 'function') refreshUpdates();
+    } else {
+      const reason = (r && r.reason) || '未知错误';
+      setMsg('subMsg', '同步失败：' + reason, true);
+      if (/先登录蜜柑/.test(reason)) openMikanAccountOverlay();
+    }
+  } catch (err) {
+    setMsg('subMsg', '同步失败：' + (err && err.message ? err.message : err), true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 $('openSeasonBtn').addEventListener('click', () => { const cs = currentSeasonInfo(); openSeasonBrowse(cs.year, cs.season); });
 $('openSeasonPickerBtn').addEventListener('click', openSeasonPicker);
 $('subRefreshBtn').addEventListener('click', refreshSubs);
@@ -3285,6 +3527,7 @@ api.onToolUpdateProgress((p) => {
     refreshUpdateCacheInfo();
     renderLibSelect();
     refreshSubs();
+    refreshMikanAccount();
     refreshUpdates();
     refreshOrder();
     initAgent().catch(() => {});

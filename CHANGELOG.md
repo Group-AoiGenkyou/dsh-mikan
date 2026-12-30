@@ -1,5 +1,30 @@
 # 更新日志
 
+## 0.4.5-beta.5
+
+### 番剧详情左侧信息栏
+
+- 番剧详情弹窗改为左右布局：左侧新增信息栏，展示番剧封面、番名、放送日期、总集数、放送开始；右侧保留字幕组列表与订阅/查看作品操作，原右侧重复的日期行移除
+- 周表订阅卡片和季度浏览进入番剧详情共用同一套布局；点进字幕组作品后不显示左侧信息栏，返回番剧详情时恢复显示
+- 番剧详情数据补充：`parseBangumiPage` 从 `.bangumi-poster`（失败时回退详情页封面图）解析 `cover`，`bangumiInfo` 新增绝对封面 URL `cover` 与 `totalEpisodes`；旧 `mikan_browse(level: 'bangumi')` 同步透出这两个字段；源站没有总集数时界面显示「未知」
+- 渲染页 CSP 的 `img-src` 允许加载蜜柑镜像的 `https:` / `http:` 封面图片
+- 用户手册同步更新：补充番剧详情左侧信息栏、蜜柑账号登录 / 退出位置与凭据存储、同步蜜柑周表条件、状态气泡（无圆点）与连接模式颜色说明
+
+### 状态气泡
+
+- 移除顶部 Mikan 登录状态气泡和连接模式气泡的小圆点，只保留气泡文字和底色（游客/直连黄、已登录/代理绿、异常红）
+
+## 0.4.5-beta.4
+
+### Mikan 登录态与周表同步（beta4）
+
+- 新增 `lib/mikan-session.js`：在 canonical `https://mikanani.me` 完成登录（防伪 token + 表单 + Cookie 内存会话），支持跳转/登录失效检测、瞬时网络重试；修复 `lib/net.js` 代理路径多 `Set-Cookie` 头互相覆盖的问题
+- 新增 `core/mikan-session-adapter.js`：登录态适配器，能力扩展 `login/personalization/myBangumi/updates/rssMyBangumi/weeklySync`；封装我的番组、个人 CoverFlow、订阅字幕组（`showSubscribed=true` + `js-subscribed`）、EpisodeUpdateRows、私人 RSS；公开方法继续委托游客安全适配器
+- 新增 `core/mikan-sync.js`、`parseMyBangumiPage`、`parseEpisodeUpdateRows`：把蜜柑「我的番组」当前季度的番剧和已订阅字幕组合并进本地追番周表；只增不删，刷新放送星期/季度，保留已有进度、静默状态；新字幕组按最新 RSS 集数初始化水位；整番订阅无指定字幕组时使用「全部字幕组」占位
+- 桌面端在追番 / 搜索页面的源连接状态栏新增账号按钮（位于「刷新状态」左侧）：未登录显示「登录蜜柑」、点击弹窗登录；已登录变为「退出登录」、点击直接退出并清理凭据；顶部连接模式状态左侧新增登录气泡（游客模式黄灯、已登录绿灯 + `mikan已登录：用户名`）；连接模式气泡改为带圆点：代理绿灯、直连黄灯、异常红灯；追番五个按钮中「同步蜜柑周表」移到最左侧且仅登录后可见（游客模式隐藏）；凭据使用 Electron `safeStorage`（Windows DPAPI）加密保存到用户目录 `mikan-account.dat`，不写 `config.json`、配置导出或日志；登录按设置代理或 Electron 系统代理连接 `mikanani.me`
+- 桌面端与插件端同步升到 `0.4.5-beta.4`；登录 UI、凭据安全存储与周表同步入口先由桌面端提供，插件端保留公开/旧版工具层与共享会话核心
+- beta4 仍不接入 `POST /Home/PublishData`（字幕组发布资源用，不属于用户侧）
+
 ## 0.4.5-beta.3
 
 ### Mikan 公开适配层（beta3）

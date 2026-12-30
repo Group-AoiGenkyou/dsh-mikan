@@ -10,6 +10,7 @@ import { loadCatalog, saveCatalog, findSeriesInCatalog, setSeason } from '../lib
 import { normTitle, fmtSize, parseBytes, mapLimit } from './util.js';
 import { extractSeriesName } from './title.js';
 import { createPublicMikanAdapter, createLegacyMikanAdapter, createSwitchableMikanAdapter } from './mikan-adapter.js';
+import { MIKAN_INSIDE } from '../lib/constants.js';
 
 /**
  * @param {{
@@ -442,11 +443,18 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
       startDate: '',
       airDate: '',
       airSource: '',
+      totalEpisodes: 0,
+      cover: '',
       subgroups: [],
       hasWorks: false,
     };
     try {
       const page = await mikanAdapter.bangumi(bangumiId);
+      info.totalEpisodes = Number(page.totalEpisodes) || 0;
+      if (page.cover) {
+        const base = String(getEnv()?.mikanBase || MIKAN_INSIDE).replace(/\/+$/, '');
+        info.cover = /^https?:\/\//i.test(page.cover) ? page.cover : base + (page.cover.startsWith('/') ? '' : '/') + page.cover;
+      }
       if (page.hasWorks) {
         info.title = page.title || fallbackTitle;
         info.weekday = page.weekday;
@@ -540,5 +548,6 @@ export function createMikanApi({ detectEnv, getEnv, loadConfig, mikanClient, sto
     works,
     subscribeGroup,
     mikanAdapter,
+    publicAdapter,
   };
 }

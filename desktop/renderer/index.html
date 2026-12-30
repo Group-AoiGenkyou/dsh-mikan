@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file: https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>追番助手</title>
   <link rel="stylesheet" href="./style.css" />
@@ -51,7 +51,8 @@
       <header class="topbar">
         <h2 class="page-title" id="pageTitle">追番</h2>
         <div class="tools" id="tools">
-          <span class="chip" id="stMode" style="display:none">连接模式：…</span>
+          <span class="chip" id="stMikanLogin" style="display:none">游客模式</span>
+          <span class="chip mode-chip" id="stMode" style="display:none">连接模式：…</span>
           <span class="chip" id="stDownloader" style="display:none">下载器：…</span>
           <span class="chip" id="chipMkv">MKVToolNix …</span>
           <span class="chip" id="chipFfmpeg">ffmpeg …</span>
@@ -61,6 +62,7 @@
     <section id="netStatus" class="card statuscard hidden">
       <div class="row">
         <div class="statusline" id="stSources" style="margin-top:0;flex:1 1 auto"></div>
+        <button id="mikanAccountBtn" class="btn small ghost" type="button" title="登录蜜柑账号，用于同步我的番组">登录蜜柑</button>
         <button id="stRefreshBtn" class="btn small" type="button">刷新状态</button>
       </div>
     </section>
@@ -72,6 +74,7 @@
           <h2 class="h2">追番周表</h2>
           <span id="autoCheckInfo" class="pair-meta"></span>
           <span class="spacer"></span>
+          <button id="syncMikanBtn" class="btn ghost" type="button" title="登录蜜柑同步「我的番组」当前季度到本地周表" style="display:none">同步蜜柑周表</button>
           <button id="openSeasonBtn" class="btn primary" type="button">当季浏览</button>
           <button id="openSeasonPickerBtn" class="btn" type="button">往季浏览</button>
           <button id="subRefreshBtn" class="btn ghost" type="button">刷新</button>

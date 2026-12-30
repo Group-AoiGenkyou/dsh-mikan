@@ -1,4 +1,8 @@
-## 0.4.5 体验版（0.4.5-beta.1、beta.2 已发布；beta.3 本地构建）
+## 0.4.5 体验版（0.4.5-beta.1~beta.4 已发布；beta.5 本地构建）
+
+- **0.4.5-beta.5（本地构建）**：番剧详情弹窗新增左右布局中的左侧信息栏（封面、番名、放送日期、总集数、放送开始；周表订阅卡片和季度浏览两条入口都生效；字幕组作品页不显示、返回详情恢复）；补充 `parseBangumiPage`/`bangumiInfo` 的封面与总集数字段并允许 CSP 加载远程封面；移除顶部 Mikan 登录状态与连接模式气泡的小圆点（仅保留黄/绿/红底色）；根包/桌面端升到 0.4.5-beta.5。
+
+- **0.4.5-beta.4（本地构建）**：新增 Mikan 登录会话（`mikanani.me` 同源登录、Cookie 内存会话、防伪 token、重试、登录失效检测；修复代理多 `Set-Cookie` 头覆盖）与登录态适配器（MyBangumi、个人 CoverFlow、订阅字幕组 `showSubscribed=true`、EpisodeUpdateRows、私人 RSS）；桌面端新增安全凭据登录设置（Electron safeStorage/DPAPI，不写配置/日志）与「同步蜜柑周表」：把「我的番组」当前季度的番剧/已订阅字幕组只增不删地合并到本地周表，保留进度/静默，新字幕组按最新 RSS 初始化水位；插件端与桌面端同步升到 `0.4.5-beta.4`（登录 UI/凭据安全存储先由桌面端提供）。
 
 - **0.4.5-beta.3（本地构建）**：新增公开/游客安全的 Mikan 适配 API `core/mikan-adapter.js`（搜索、季度表、番剧详情、ExpandBangumi 公开字幕组、ExpandEpisodeTable、RSS Classic/Bangumi），统一归一化且保留旧 Mikan 接口与解析器；旧公开查询改走适配层。设置 → 网络 / 镜像新增「Mikan 工具层」下拉（`mikanAdapterMode`：`public` 新版公开适配层 / `legacy` 旧版 Mikan 接口），自动保存、下一次查询生效。beta3 只覆盖游客与登录结果一致的公开端点；登录态/个人化端点（MyBangumi、个人 CoverFlow、showSubscribed、EpisodeUpdateRows、私人 RSS）与周表适配/数据同步留待 beta4 与正式版；`PublishData` 属发布页数据不纳入公开适配层。插件端与桌面端同步升到 0.4.5-beta.3。
 

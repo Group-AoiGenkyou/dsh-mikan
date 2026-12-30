@@ -53,14 +53,37 @@
   - `GET /RSS/MyBangumi?token=...`：个人订阅 RSS，需要 token
   - `POST /Home/PublishData`：发布页用的目录/用户字幕组 JSON；游客 400 跳登录，登录后 200；**不是订阅列表，也不是 beta3 的公开适配层**
 
-## 后续边界（beta4 / 正式版）
+## beta4 登录态适配与周表同步
 
-beta4 在同一个适配器契约上增加会话实现（或给公开适配器增加 session provider），用于：
+已在 beta4 实现的模块：
 
-- 登录态管理与 Cookie/凭据安全存储（系统凭据库，不写配置/日志）
-- `MyBangumi`、个人 CoverFlow、`ExpandBangumi(showSubscribed=true)`
-- `EpisodeUpdateRows` 的订阅更新
-- 私人 RSS token
-- 与我们的周表适配、数据同步
+- `lib/mikan-session.js`：`https://mikanani.me` 同源登录（防伪 token + 表单 + 内存 Cookie），处理跳转、失效检测和瞬时网络重试；不落盘凭据
+- `core/mikan-session-adapter.js`：`createSessionMikanAdapter({ session, publicAdapter })`
+  - 公共方法继续委托 public adapter（`auth: 'none'`）
+  - 会话方法：`myBangumi()`、`personalCoverFlow(year, season)`、`subgroups(id)`（`showSubscribed=true`，带 `js-subscribed` 标记）、`episodeUpdates({predate,enddate,maximumItems})`、`rssMyBangumi()`
+  - 能力表标记 `login/personalization/myBangumi/updates/rssMyBangumi/weeklySync`
+  - 私人 RSS token 只在内存中从页面提取并请求，不向调用方/日志返回
+- `core/mikan-sync.js`：`syncMyBangumi({adapter, publicAdapter, store})`
+  - 读取「我的番组」当前季度卡片 → 用公开详情拿放送星期 → 用登录态字幕组列表取已订阅字幕组
+  - 合并进本地周表：只增不删、刷新星期/季度、保留本地静默与已看进度；新字幕组用最新 RSS 初始化水位
+  - 整番订阅没有指定字幕组时以「全部字幕组」占位
+- 桌面端追番/搜索页的源连接状态栏中，「刷新状态」左侧账号按钮：未登录「登录蜜柑」（弹窗登录），已登录「退出登录」（直接退出并清理凭据）；顶部连接模式左侧有登录状态气泡（游客模式黄灯 / 已登录绿灯 + `mikan已登录：用户名`）；连接模式气泡颜色：代理绿 / 直连黄 / 异常红（带圆点）；凭据用 Electron safeStorage 加密到 `mikan-account.dat`；追番页「同步蜜柑周表」位于五个按钮最左侧且仅登录后可见（游客隐藏）
+- 插件端与桌面端共享核心，但登录 UI/凭据存储先由桌面端提供；`POST /Home/PublishData` 仍不接入
 
-beta3 不读取、不保存用户 Mikan 凭据，也不改动现有登录/订阅写入流程。
+## 后续边界（正式版）
+
+后续在同一个适配器契约上继续完善：
+
+- 多季度/全量同步与冲突处理
+- 订阅更新调度与 Mikan 更新行更深度整合
+- 跨设备/导入导出时的同步策略
+- 可选的上游登录/同步体验打磨
+
+beta4 读取用户 Mikan 订阅仅用于周表合并；不改写蜜柑端订阅，不接入发布接口。
+
+## beta5：番剧详情信息栏
+
+- `parseBangumiPage` 新增提取 `.bangumi-poster` 背景图（失败回退详情页 `/images/Bangumi/` 图片）为 `cover`
+- `bangumiInfo` / `mikan_browse(level: 'bangumi')` 新增 `cover`（相对当前镜像拼成绝对 URL）与 `totalEpisodes`（详情页没有总集数时为 0 / 界面显示「未知」）
+- 桌面端番剧详情弹窗（仅 `browse.level === 'bangumi'`）改为左右布局：左侧展示封面、番名、放送日期、总集数、放送开始；右侧为字幕组列表；`works` 层不加左侧信息栏
+- 状态气泡去掉圆点：游客/直连黄、已登录/代理绿、异常红，颜色通过气泡底色和文字表达

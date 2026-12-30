@@ -11,7 +11,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { DEFAULT_CONFIG, MIKAN_INSIDE } from '../lib/constants.js';
+import { DEFAULT_CONFIG, MIKAN_INSIDE, MIKAN_OUTSIDE } from '../lib/constants.js';
 import { resolveNames } from '../lib/names.js';
 import { scanLibrary } from '../lib/library.js';
 import { createNyaaClient } from '../lib/nyaa.js';
@@ -26,6 +26,9 @@ import { fmtSize, mapLimit } from './util.js';
 import { createEnvProbe } from './env.js';
 import { createMediaLibrary } from './media.js';
 import { createMikanApi } from './mikan-api.js';
+import { createMikanSession } from '../lib/mikan-session.js';
+import { createSessionMikanAdapter } from './mikan-session-adapter.js';
+import { syncMyBangumi } from './mikan-sync.js';
 import { detectMkv, scanStaging, matchPairs, processPair, processCoverOnly } from './mkv.js';
 import { detectFfmpeg, processCoverMp4 } from './ffmpeg.js';
 import { scanBiliCache, convertBiliBatch } from './bili.js';
@@ -102,7 +105,7 @@ export function createService(options = {}) {
   // Media library operations live in core/media.js.
   const { deployLibrary } = createMediaLibrary({ loadConfig, saveConfig, getEnv, resolveNames });
   // Mikan queries live in core/mikan-api.js.
-  const { buildCatalog, resolveSeriesIds, buildFullBundles, searchReleases, seasonList, bangumiInfo, works, subscribeGroup, mikanAdapter } = createMikanApi({
+  const { buildCatalog, resolveSeriesIds, buildFullBundles, searchReleases, seasonList, bangumiInfo, works, subscribeGroup, mikanAdapter, publicAdapter } = createMikanApi({
     detectEnv, getEnv, loadConfig, mikanClient, store, resolveNames, resolveAirDate,
   });
   // 0.4.0: 搜索源统一成 Source 契约，新源只需要写 adapter。
@@ -186,6 +189,47 @@ export function createService(options = {}) {
       }
     };
     return client;
+  }
+
+  /* ---------------- Mikan authenticated session (beta4) ---------------- */
+  // Credentials/session cookies live in memory only. The desktop shell handles
+  // persistence with Electron safeStorage and never writes them to config/logs.
+  let mikanSession = null;
+  let mikanSessionAdapter = null;
+
+  async function mikanLogin(username, password, opts = {}) {
+    const cfg = await loadConfig();
+    const session = createMikanSession({
+      base: MIKAN_OUTSIDE,
+      proxy: typeof opts.proxy === 'string' && opts.proxy ? opts.proxy : (cfg.proxy || ''),
+      timeout: 25000,
+    });
+    const result = await session.login(username, password);
+    mikanSession = session;
+    mikanSessionAdapter = createSessionMikanAdapter({ session, publicAdapter });
+    try { logger?.info?.('[dsh-mikan] Mikan session login ok'); } catch { /* ignore */ }
+    return { ok: true, username: result.username };
+  }
+
+  async function mikanLogout() {
+    try { mikanSession?.logout?.(); } catch { /* ignore */ }
+    mikanSession = null;
+    mikanSessionAdapter = null;
+    return { ok: true };
+  }
+
+  async function mikanAccountStatus() {
+    return {
+      loggedIn: Boolean(mikanSession && mikanSession.authenticated),
+      username: mikanSession && mikanSession.username ? mikanSession.username : '',
+    };
+  }
+
+  async function syncMikanMyBangumi() {
+    if (!mikanSession || !mikanSession.authenticated || !mikanSessionAdapter) {
+      throw new Error('请先登录蜜柑账号');
+    }
+    return syncMyBangumi({ adapter: mikanSessionAdapter, publicAdapter, store, logger });
   }
 
   async function bitcometClient() {
@@ -428,6 +472,7 @@ export function createService(options = {}) {
     detectEnv, getEnv, loadConfig, saveConfig, resetEnv, downloaderInfo, downloaderClient,
     mikanClient,
     seasonList, bangumiInfo, works, subscribeGroup, searchReleases, buildCatalog, mikanAdapter,
+    mikanLogin, mikanLogout, mikanAccountStatus, syncMikanMyBangumi,
     resolveSeriesIds, buildFullBundles,
     deployLibrary, bgmIndexStatus, buildIndexFromData, saveBgmIndex, fetchText,
     resolveNames, createNyaaClient, checkAll,

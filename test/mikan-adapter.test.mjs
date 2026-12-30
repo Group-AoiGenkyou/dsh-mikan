@@ -27,6 +27,7 @@ function makeFixtures() {
     `],
     ['/Home/Bangumi/4063', `
       <html><head><title>Mikan Project - 测试番</title></head><body>
+        <div class="bangumi-poster" style="background-image: url('/images/Bangumi/202610/test.jpg?width=400&height=560&format=webp');"></div>
         <p>放送日期：周五</p><p>总集数：12</p><p>放送开始：2026-10-01</p><p>番组名</p>
         <a href="/Home/PublishGroup/359">ANi</a>
         <a href="/Home/Bangumi/4063?subgroupid=583">订阅</a>
@@ -127,6 +128,8 @@ test('mikan public adapter：公开端点参数、解析结果与类型', async 
   assert.equal(bangumi.title, '测试番');
   assert.equal(bangumi.subgroups[0].subgroupId, '583');
   assert.equal(bangumi.startDate, '2026-10-01');
+  assert.equal(bangumi.totalEpisodes, 12);
+  assert.equal(bangumi.cover, '/images/Bangumi/202610/test.jpg?width=400&height=560&format=webp');
 
   const subgroups = await adapter.subgroups('4063');
   assert.equal(calls.at(-1), '/Home/ExpandBangumi?bangumiId=4063&showSubscribed=false');
