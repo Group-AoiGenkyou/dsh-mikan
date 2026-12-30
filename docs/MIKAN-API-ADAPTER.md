@@ -81,7 +81,7 @@
 
 beta4 读取用户 Mikan 订阅仅用于周表合并；不改写蜜柑端订阅，不接入发布接口。
 
-## beta5：番剧详情信息栏
+## 0.4.5：番剧详情信息栏
 
 - `parseBangumiPage` 新增提取 `.bangumi-poster` 背景图（失败回退详情页 `/images/Bangumi/` 图片）为 `cover`
 - `bangumiInfo` / `mikan_browse(level: 'bangumi')` 新增 `cover`（相对当前镜像拼成绝对 URL）与 `totalEpisodes`（详情页没有总集数时为 0 / 界面显示「未知」）
